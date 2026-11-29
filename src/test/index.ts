@@ -3,6 +3,7 @@ import Mocha from "mocha";
 const fileImports = [
 	() => import("./backup.test"),
 	() => import("./hexDocumentModel.test"),
+	() => import("./hexEditorProvider.test"),
 	() => import("./searchRequest.test"),
 	() => import("./range.test"),
 ];
