@@ -4,6 +4,7 @@
 
 import { expect } from "chai";
 import * as vscode from "vscode";
+import { FileAccessor } from "../../shared/fileAccessor";
 import { HexDocumentEditOp, HexDocumentModel } from "../../shared/hexDocumentModel";
 import { CopyFormat, MessageType } from "../../shared/protocol";
 import { HexDocument } from "../hexDocument";
@@ -49,5 +50,59 @@ describe("HexEditorProvider", () => {
 		});
 
 		expect(await vscode.env.clipboard.readText()).to.equal("aa00ff0203");
+	});
+
+	it("reads only the copied bytes, at most a page at a time", async () => {
+		const contents = new Uint8Array(10_000).map((_, i) => i);
+		const readLengths: number[] = [];
+		const accessor: FileAccessor = {
+			uri: "vscode-test:/memory",
+			pageSize: 4 * 1024,
+			watch: () => new vscode.Disposable(() => {}),
+			getSize: async () => undefined,
+			read: async (offset, target) => {
+				readLengths.push(target.length);
+				const bytes = contents.subarray(offset, offset + target.length);
+				target.set(bytes);
+				return bytes.length;
+			},
+			writeBulk: async () => {},
+			writeStream: async () => {},
+			dispose: () => {},
+		};
+		const document = new HexDocument(
+			new HexDocumentModel({ accessor, supportsLengthChanges: true, isFiniteSize: false }),
+			false,
+			0,
+		);
+
+		const provider = new HexEditorProvider(undefined!, undefined!, undefined!, undefined!);
+		await (provider as any).onMessage(undefined, document, {
+			type: MessageType.DoCopy,
+			selections: [[1, 2]],
+			format: CopyFormat.Hex,
+		});
+		const singleByteClipboard = await vscode.env.clipboard.readText();
+		const singleByteReads = readLengths.splice(0);
+
+		await (provider as any).onMessage(undefined, document, {
+			type: MessageType.DoCopy,
+			selections: [[0, 9_000]],
+			format: CopyFormat.Hex,
+		});
+		const largeClipboard = await vscode.env.clipboard.readText();
+
+		expect({
+			singleByteClipboard,
+			singleByteReads,
+			largestRead: Math.max(...readLengths),
+			largeClipboardIsExact:
+				largeClipboard === Buffer.from(contents.subarray(0, 9_000)).toString("hex"),
+		}).to.deep.equal({
+			singleByteClipboard: "01",
+			singleByteReads: [1],
+			largestRead: 4 * 1024,
+			largeClipboardIsExact: true,
+		});
 	});
 });

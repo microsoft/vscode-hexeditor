@@ -138,8 +138,14 @@ export class HexDocument extends Disposable implements vscode.CustomDocument {
 	 */
 	public async readBufferWithEdits(offset: number, length: number): Promise<Uint8Array> {
 		const target = new Uint8Array(length);
+		if (length === 0) {
+			return target;
+		}
+
 		let soFar = 0;
-		for await (const chunk of this.model.readWithUnsavedEdits(offset)) {
+		// Don't read more than needed, nor more than a page (debug memory uses small pages)
+		const chunkSize = Math.min(length, this.pageSize);
+		for await (const chunk of this.model.readWithUnsavedEdits(offset, chunkSize)) {
 			const read = Math.min(chunk.length, target.length - soFar);
 			target.set(chunk.subarray(0, read), soFar);
 			soFar += read;
