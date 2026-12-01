@@ -26,9 +26,29 @@ export const getTestFileAccessor = async (initialContents?: Uint8Array): Promise
 	accessFile(await getTempFile(initialContents));
 
 afterEach(async () => {
-	await Promise.all(testFiles.map(fs.unlink));
+	// Tests don't necessarily create every temp file they ask for.
+	await Promise.all(testFiles.map(f => fs.rm(f, { force: true })));
 	testFiles = [];
 });
+
+/** Reads the whole iterable into a single buffer. */
+export const readAll = async (iterable: AsyncIterable<Uint8Array>): Promise<Uint8Array> => {
+	const chunks: Uint8Array[] = [];
+	for await (const chunk of iterable) {
+		chunks.push(chunk.slice());
+	}
+	return new Uint8Array(Buffer.concat(chunks));
+};
+
+/** Asserts that the promise rejects, returning the error. */
+export const expectRejection = async (promise: Thenable<unknown>): Promise<unknown> => {
+	try {
+		await promise;
+	} catch (e) {
+		return e;
+	}
+	throw new Error("Expected the promise to reject");
+};
 
 /** Simple, slow, seedable pseudo-random number generator */
 export const pseudoRandom =
