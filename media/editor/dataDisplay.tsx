@@ -674,7 +674,9 @@ const DataCell: React.FC<
 	const isFocused = useIsFocused(focusedElement);
 	useEffect(() => {
 		if (isFocused) {
-			if (document.hasFocus()) {
+			// Focus may have moved to another byte before this effect ran. Focusing
+			// this cell then would make it the focused byte again through onFocus.
+			if (document.hasFocus() && ctx.focusedElement?.key === focusedElement.key) {
 				elRef.current?.focus();
 			}
 		} else {
