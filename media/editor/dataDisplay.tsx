@@ -646,6 +646,11 @@ const DataCell: React.FC<{
 
 	const onBlur = useCallback(() => {
 		queueMicrotask(() => {
+			// Keep the focused byte if the whole webview lost focus, for example when
+			// switching to another app, so keyboard navigation resumes from it (#575)
+			if (!document.hasFocus()) {
+				return;
+			}
 			if (ctx.focusedElement?.key === focusedElement.key) {
 				ctx.focusedElement = undefined;
 			}

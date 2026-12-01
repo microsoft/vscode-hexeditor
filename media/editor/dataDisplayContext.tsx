@@ -265,6 +265,16 @@ export class DisplayContext {
 				hovered: this._hoveredByte?.byte,
 			});
 		});
+
+		// The focused byte is kept while the webview doesn't have focus (#575),
+		// but show it as unfocused, and focus it again once the webview does.
+		const setFocusedElementState = (isFocused: boolean) => {
+			if (this._focusedByte !== undefined) {
+				this.focusChangeHandlers.get(this._focusedByte.key)?.(isFocused);
+			}
+		};
+		window.addEventListener("blur", () => setFocusedElementState(false));
+		window.addEventListener("focus", () => setFocusedElementState(true));
 	}
 
 	/**
