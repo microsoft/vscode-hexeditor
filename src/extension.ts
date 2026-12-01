@@ -142,7 +142,6 @@ export async function activate(context: vscode.ExtensionContext) {
 	context.subscriptions.push(copyAsCommand);
 	context.subscriptions.push(switchEditModeCommand);
 	context.subscriptions.push(openWithCommand);
-	context.subscriptions.push(telemetryReporter);
 	context.subscriptions.push(copyOffsetAsDec, copyOffsetAsHex);
 	context.subscriptions.push(goToNextNonZeroByteCommand, goToPreviousNonZeroByteCommand);
 	context.subscriptions.push(compareSelectedCommand);

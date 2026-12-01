@@ -610,9 +610,6 @@ export class HexEditorProvider implements vscode.CustomEditorProvider<HexDocumen
 				}
 				document.searchProvider.start(messaging, request);
 				return;
-			case MessageType.ClearDataInspector:
-				this._dataInspectorView.handleEditorMessage({ method: "reset" });
-				break;
 			case MessageType.SetInspectByte:
 				this._dataInspectorView.handleEditorMessage({
 					method: "update",

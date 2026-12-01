@@ -2,7 +2,6 @@
 // Licensed under the MIT license.
 
 import type crypto from "crypto";
-import { l10n, window } from "vscode";
 
 declare function require(_name: "crypto"): typeof crypto;
 
@@ -42,20 +41,6 @@ export const toInlineScriptJson = (value: unknown): string =>
 	JSON.stringify(value).replace(/</g, "\\u003c");
 
 /**
- * @description Opens the input box so the user can input which offset they want to go to
- */
-export async function openOffsetInput(): Promise<string | undefined> {
-	return window.showInputBox({
-		placeHolder: "Enter offset to go to",
-		validateInput: text => {
-			return text.length > 8 || new RegExp("^[a-fA-F0-9]+$").test(text)
-				? null
-				: l10n.t("Invalid offset string");
-		},
-	});
-}
-
-/**
  * Gets the ArrayBuffer for a uint8array sized correctly for the array. TypedArrays
  * are allowed to point at subsets of the underlying ArrayBuffers.
  */
@@ -63,16 +48,6 @@ export const getCorrectArrayBuffer = (u8: Uint8Array<ArrayBuffer>): ArrayBuffer 
 	u8.byteLength === u8.buffer.byteLength
 		? u8.buffer
 		: u8.buffer.slice(u8.byteOffset, u8.byteOffset + u8.byteLength);
-
-/** Returns the number of bytes in the str when interpreted as utf-8 */
-export const utf8Length = (str: string): number => {
-	if (typeof Buffer !== "undefined") {
-		return Buffer.byteLength(str);
-	} else {
-		// todo: maybe doing some loops by hand here would be faster? does it matter?
-		return new Blob([str]).size;
-	}
-};
 
 export const flattenBuffers = (buffers: readonly Uint8Array[]): Uint8Array => {
 	let size = 0;

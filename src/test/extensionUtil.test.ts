@@ -9,7 +9,6 @@ import {
 	getCorrectArrayBuffer,
 	randomString,
 	toInlineScriptJson,
-	utf8Length,
 } from "../util";
 
 describe("util", () => {
@@ -47,14 +46,6 @@ describe("util", () => {
 
 		const middle = new Uint8Array([1, 2, 3, 4]).subarray(1, 3);
 		expect(Array.from(new Uint8Array(getCorrectArrayBuffer(middle)))).to.deep.equal([2, 3]);
-	});
-
-	it("measures strings in UTF-8 bytes", () => {
-		expect(utf8Length("")).to.equal(0);
-		expect(utf8Length("abc")).to.equal(3);
-		expect(utf8Length("héllo")).to.equal(6);
-		expect(utf8Length("✓")).to.equal(3);
-		expect(utf8Length("😀")).to.equal(4);
 	});
 
 	it("flattens buffers", () => {
