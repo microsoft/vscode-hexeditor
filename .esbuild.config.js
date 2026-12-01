@@ -1,5 +1,7 @@
 const esbuild = require("esbuild");
-const svgr = require("esbuild-plugin-svgr");
+const { readFile } = require("fs/promises");
+const { transform: svgrTransform } = require("@svgr/core");
+const svgrJsx = require("@svgr/plugin-jsx");
 const css = require("esbuild-css-modules-plugin");
 
 const watch = process.argv.includes("--watch");
@@ -16,6 +18,22 @@ function build(options) {
 		}
 	})().catch(() => process.exit(1));
 }
+
+// Imports .svg files as React components (replaces esbuild-plugin-svgr, which
+// pins its esbuild peer dependency to 0.25).
+const svgr = {
+	name: "svgr",
+	setup(build) {
+		build.onLoad({ filter: /\.svg$/ }, async args => ({
+			contents: await svgrTransform(
+				await readFile(args.path, "utf8"),
+				{ plugins: [svgrJsx] },
+				{ filePath: args.path },
+			),
+			loader: "jsx",
+		}));
+	},
+};
 
 // Build the editor provider
 build({
@@ -90,5 +108,5 @@ build({
 				"process.env.NODE_ENV": defineProd ? '"production"' : '"development"',
 			}
 		: undefined,
-	plugins: [svgr(), css({ v2: true, filter: /\.css$/i })],
+	plugins: [svgr, css({ v2: true, filter: /\.css$/i })],
 });
