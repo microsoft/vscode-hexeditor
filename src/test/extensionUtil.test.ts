@@ -25,6 +25,9 @@ describe("util", () => {
 
 		const prefix = new Uint8Array([1, 2, 3, 4]).subarray(0, 2);
 		expect(Array.from(new Uint8Array(getCorrectArrayBuffer(prefix)))).to.deep.equal([1, 2]);
+
+		const middle = new Uint8Array([1, 2, 3, 4]).subarray(1, 3);
+		expect(Array.from(new Uint8Array(getCorrectArrayBuffer(middle)))).to.deep.equal([2, 3]);
 	});
 
 	it("measures strings in UTF-8 bytes", () => {
