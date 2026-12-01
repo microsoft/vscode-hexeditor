@@ -30,7 +30,13 @@ import { disposeAll } from "./dispose";
 import { HexDocument } from "./hexDocument";
 import { HexEditorRegistry } from "./hexEditorRegistry";
 import { ISearchRequest, LiteralSearchRequest, RegexSearchRequest } from "./searchRequest";
-import { flattenBuffers, getBaseName, getCorrectArrayBuffer, randomString } from "./util";
+import {
+	flattenBuffers,
+	getBaseName,
+	getCorrectArrayBuffer,
+	randomString,
+	toInlineScriptJson,
+} from "./util";
 
 const defaultEditorSettings: Readonly<IEditorSettings> = {
 	columnWidth: 16,
@@ -49,6 +55,37 @@ const isEditMessage = (message: FromWebviewMessage) =>
 
 const changesLength = (edit: HexDocumentEdit) =>
 	edit.op !== HexDocumentEditOp.Replace || edit.value.length !== edit.previous.length;
+
+const isByteCount = (value: unknown) => Number.isSafeInteger(value) && (value as number) >= 0;
+
+const isByteRange = (start: unknown, end: unknown) =>
+	isByteCount(start) && isByteCount(end) && (start as number) <= (end as number);
+
+/**
+ * Checks the offsets and lengths in a message from the webview, so that a
+ * misbehaving webview can't make the extension host read at negative offsets,
+ * allocate huge buffers, or corrupt the edit timeline.
+ */
+const hasValidOffsets = (message: FromWebviewMessage, pageSize: number): boolean => {
+	switch (message.type) {
+		case MessageType.ReadRangeRequest:
+			// Pages are rounded to whole rows, so they can be a bit larger than the page size.
+			return (
+				isByteCount(message.offset) && isByteCount(message.bytes) && message.bytes <= pageSize * 2
+			);
+		case MessageType.SetInspectByte:
+		case MessageType.DoPaste:
+			return isByteCount(message.offset);
+		case MessageType.DoCopy:
+			return message.selections.every(([from, to]) => isByteRange(from, to));
+		case MessageType.RequestDeletes:
+			return message.deletes.every(d => isByteRange(d.start, d.end));
+		case MessageType.MakeEdits:
+			return message.edits.edits.every(e => isByteCount((e as { offset?: unknown }).offset));
+		default:
+			return true;
+	}
+};
 
 const showLengthChangesUnsupported = () =>
 	vscode.window.showWarningMessage(
@@ -364,7 +401,7 @@ export class HexEditorProvider implements vscode.CustomEditorProvider<HexDocumen
 				<meta name="viewport" content="width=device-width, initial-scale=1.0">
 
 				<link href="${styleUri}" rel="stylesheet" />
-				<script nonce="${nonce}">globalThis.LOC_STRINGS=${JSON.stringify(strings)}</script>
+				<script nonce="${nonce}">globalThis.LOC_STRINGS=${toInlineScriptJson(strings)}</script>
 				<script nonce="${nonce}" src="${scriptUri}" defer></script>
 
 				<title>Hex Editor</title>
@@ -420,6 +457,10 @@ export class HexEditorProvider implements vscode.CustomEditorProvider<HexDocumen
 		message: FromWebviewMessage,
 	): Promise<undefined | ToWebviewMessage> {
 		if (document.isReadonly && isEditMessage(message)) {
+			return;
+		}
+		if (!hasValidOffsets(message, document.pageSize)) {
+			console.warn("Ignoring a webview message with invalid offsets", message.type);
 			return;
 		}
 

@@ -86,6 +86,37 @@ describe("HexEditorProvider guards", () => {
 		expect(changes).to.have.lengthOf(3);
 	});
 
+	it("ignores messages with invalid offsets", async () => {
+		const document = createDocument(false);
+		const { changes, send } = createProvider();
+		const invalid: FromWebviewMessage[] = [
+			{ type: MessageType.ReadRangeRequest, offset: -1, bytes: 4 },
+			{ type: MessageType.ReadRangeRequest, offset: 0, bytes: 1e12 },
+			{ type: MessageType.ReadRangeRequest, offset: 0.5, bytes: 4 },
+			{ type: MessageType.RequestDeletes, deletes: [{ start: 3, end: 1 }] },
+			{ type: MessageType.DoPaste, offset: -1, data: new Uint8Array([9]), mode: PasteMode.Insert },
+			{
+				type: MessageType.MakeEdits,
+				edits: serializeEdits([
+					{ op: HexDocumentEditOp.Insert, offset: -1, value: new Uint8Array([9]) },
+				]),
+			},
+		];
+		for (const message of invalid) {
+			expect(await send(document, message)).to.equal(undefined);
+		}
+		expect(document.edits).to.have.lengthOf(0);
+		expect(changes).to.have.lengthOf(0);
+
+		// pages can be a bit larger than the page size
+		const page = await send(document, {
+			type: MessageType.ReadRangeRequest,
+			offset: 0,
+			bytes: 1030,
+		});
+		expect(new Uint8Array(page.data)).to.deep.equal(new Uint8Array([1, 2, 3, 4]));
+	});
+
 	describe("documents that can't change length", () => {
 		it("stay in replace mode", () => {
 			const document = createDocument(false, false);

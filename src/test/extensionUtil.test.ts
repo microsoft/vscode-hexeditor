@@ -8,6 +8,7 @@ import {
 	getBaseName,
 	getCorrectArrayBuffer,
 	randomString,
+	toInlineScriptJson,
 	utf8Length,
 } from "../util";
 
@@ -17,6 +18,24 @@ describe("util", () => {
 		expect(randomString(5)).to.have.length(5);
 		expect(randomString(0)).to.equal("");
 		expect(randomString()).to.not.equal(randomString());
+	});
+
+	it("creates random strings from a secure random number generator", () => {
+		const crypto = globalThis.crypto as { getRandomValues: Crypto["getRandomValues"] };
+		const getRandomValues = crypto.getRandomValues;
+		crypto.getRandomValues = (array => array) as Crypto["getRandomValues"];
+		try {
+			expect(randomString(4)).to.equal("AAAA");
+		} finally {
+			crypto.getRandomValues = getRandomValues;
+		}
+	});
+
+	it("serializes JSON that can't end an inline script", () => {
+		const value = { s: "</script><script>alert(1)</script>", n: [1, "<!--"] };
+		const json = toInlineScriptJson(value);
+		expect(json).not.to.contain("<");
+		expect(JSON.parse(json)).to.deep.equal(value);
 	});
 
 	it("returns an ArrayBuffer containing exactly the array's bytes", () => {

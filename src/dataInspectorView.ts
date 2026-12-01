@@ -6,7 +6,7 @@ import { InspectorLocation } from "../shared/protocol";
 import { IDataInspectorStrings } from "../shared/strings";
 import { Disposable } from "./dispose";
 import { HexEditorRegistry } from "./hexEditorRegistry";
-import { randomString } from "./util";
+import { randomString, toInlineScriptJson } from "./util";
 
 export class DataInspectorView extends Disposable implements vscode.WebviewViewProvider {
 	public static readonly viewType = "hexEditor.dataInspectorView";
@@ -124,7 +124,7 @@ export class DataInspectorView extends Disposable implements vscode.WebviewViewP
               <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${webview.cspSource}; script-src 'nonce-${nonce}';">
               <meta name="viewport" content="width=device-width, initial-scale=1.0">
               <link href="${styleURI}" rel="stylesheet">
-              <script nonce="${nonce}">globalThis.LOC_STRINGS=${JSON.stringify(strings)}</script>
+              <script nonce="${nonce}">globalThis.LOC_STRINGS=${toInlineScriptJson(strings)}</script>
 
               <title>Data Inspector</title>
             </head>

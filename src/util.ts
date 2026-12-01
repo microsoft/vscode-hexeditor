@@ -1,16 +1,45 @@
 // Copyright (c) Microsoft Corporation.
 // Licensed under the MIT license.
 
+import type crypto from "crypto";
 import { l10n, window } from "vscode";
 
+declare function require(_name: "crypto"): typeof crypto;
+
+const fillRandom = (bytes: Uint8Array<ArrayBuffer>) => {
+	if (typeof globalThis.crypto?.getRandomValues === "function") {
+		globalThis.crypto.getRandomValues(bytes);
+		return;
+	}
+
+	// Node 18 (VS Code < 1.90) doesn't expose Web Crypto as a global.
+	let nodeCrypto: typeof crypto;
+	try {
+		nodeCrypto = require("crypto");
+	} catch {
+		throw new Error("No secure random number generator is available");
+	}
+	nodeCrypto.randomFillSync(bytes);
+};
+
+/** Creates a random alphanumeric string, such as a CSP nonce. */
 export function randomString(len = 32): string {
-	let text = "";
 	const possible = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
-	for (let i = 0; i < len; i++) {
-		text += possible.charAt(Math.floor(Math.random() * possible.length));
+	const bytes = new Uint8Array(len);
+	fillRandom(bytes);
+	let text = "";
+	for (const byte of bytes) {
+		text += possible.charAt(byte % possible.length);
 	}
 	return text;
 }
+
+/**
+ * Serializes the value as JSON that can be inlined in a `<script>` element.
+ * Escaping `<` prevents strings such as `</script>` from ending the element.
+ */
+export const toInlineScriptJson = (value: unknown): string =>
+	JSON.stringify(value).replace(/</g, "\\u003c");
 
 /**
  * @description Opens the input box so the user can input which offset they want to go to
