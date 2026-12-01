@@ -67,6 +67,7 @@ export class HexDocument extends Disposable implements vscode.CustomDocument {
 
 		const document = new HexDocument(model, isLargeFile, baseAddress, diffModel);
 		document._editMode = HexDocument.getDefaultEditMode();
+		document.knownFileStat = await document.statFile();
 		return { document, accessor };
 	}
 
@@ -76,8 +77,15 @@ export class HexDocument extends Disposable implements vscode.CustomDocument {
 		return mode === "replace" ? HexDocumentEditOp.Replace : HexDocumentEditOp.Insert;
 	}
 
-	// Last save time
-	public lastSave = 0;
+	/** Number of saves that are writing to the file. */
+	private savesInProgress = 0;
+	/**
+	 * Size and modification time of the file when the document opened or last
+	 * saved it, or last noticed it changed. Change events can arrive late, such
+	 * as for writes made before the document opened, or more than once, so
+	 * they're checked against this.
+	 */
+	private knownFileStat?: Pick<vscode.FileStat, "size" | "mtime">;
 
 	private _selectionState: ISelectionState = { selected: 0 };
 
@@ -331,9 +339,44 @@ export class HexDocument extends Disposable implements vscode.CustomDocument {
 	 * Called by VS Code when the user saves the document.
 	 */
 	public async save(_cancellation?: vscode.CancellationToken): Promise<void> {
-		this.lastSave = Date.now();
-		await this.model.save();
-		this.lastSave = Date.now();
+		const writesFile = !this.model.isSynced;
+		this.savesInProgress++;
+		try {
+			await this.model.save();
+			if (writesFile) {
+				this.knownFileStat = await this.statFile();
+			}
+		} finally {
+			this.savesInProgress--;
+		}
+	}
+
+	/**
+	 * Checks whether the file changed since the document opened or saved it,
+	 * or since this last found a change, so each change is only found once.
+	 * Changes made by saving the document aren't changes.
+	 */
+	public async hasFileChanged(): Promise<boolean> {
+		const known = this.knownFileStat;
+		const current = await this.statFile();
+		// If the document saved or found a change meanwhile, `current` may be outdated.
+		if (this.savesInProgress > 0 || this.knownFileStat !== known) {
+			return false;
+		}
+		if (current && known && current.size === known.size && current.mtime === known.mtime) {
+			return false;
+		}
+		this.knownFileStat = current;
+		return true;
+	}
+
+	private async statFile() {
+		try {
+			const { size, mtime } = await vscode.workspace.fs.stat(this.uri);
+			return { size, mtime };
+		} catch {
+			return undefined;
+		}
 	}
 
 	/**

@@ -55,6 +55,19 @@ const showLengthChangesUnsupported = () =>
 		vscode.l10n.t("Bytes can't be inserted or deleted in this document."),
 	);
 
+const viewType = "hexEditor.hexedit";
+
+/** Finds the tabs of hex editors for the resource. */
+const findTabs = (uri: vscode.Uri) =>
+	vscode.window.tabGroups.all
+		.flatMap(group => group.tabs)
+		.filter(
+			tab =>
+				tab.input instanceof vscode.TabInputCustom &&
+				tab.input.viewType === viewType &&
+				tab.input.uri.toString() === uri.toString(),
+		);
+
 export class HexEditorProvider implements vscode.CustomEditorProvider<HexDocument> {
 	public static register(
 		context: vscode.ExtensionContext,
@@ -63,15 +76,13 @@ export class HexEditorProvider implements vscode.CustomEditorProvider<HexDocumen
 		registry: HexEditorRegistry,
 	): vscode.Disposable {
 		return vscode.window.registerCustomEditorProvider(
-			HexEditorProvider.viewType,
+			viewType,
 			new HexEditorProvider(context, telemetryReporter, dataInspectorView, registry),
 			{
 				supportsMultipleEditorsPerDocument: false,
 			},
 		);
 	}
-
-	private static readonly viewType = "hexEditor.hexedit";
 
 	constructor(
 		private readonly _context: vscode.ExtensionContext,
@@ -119,26 +130,37 @@ export class HexEditorProvider implements vscode.CustomEditorProvider<HexDocumen
 		);
 
 		const overwrite = vscode.l10n.t("Overwrite");
+		const revert = vscode.l10n.t("Revert");
+		let isPrompting = false;
 		const onDidChange = async () => {
+			if (!(await document.hasFileChanged())) {
+				return; // the document saved the file, or already handled this change
+			}
+
 			if (document.isSynced) {
-				// If we executed a save recently the change was probably caused by us
-				// we shouldn't trigger a revert to resync the document as it is already sync
-				const recentlySaved = Date.now() - document.lastSave < 5_000;
-				if (!recentlySaved) {
-					document.revert();
-				}
+				document.revert();
 				return;
 			}
 
-			const message = vscode.l10n.t(
-				"This file has changed on disk, but you have unsaved changes. Saving now will overwrite the file on disk with your changes.",
-			);
-			const revert = vscode.l10n.t("Revert");
-			const selected = await vscode.window.showWarningMessage(message, overwrite, revert);
-			if (selected === overwrite) {
-				vscode.commands.executeCommand("workbench.action.files.save");
-			} else if (selected === revert) {
-				vscode.commands.executeCommand("workbench.action.files.revert");
+			// The prompt reflects the file's latest state, so don't stack more of them.
+			if (isPrompting) {
+				return;
+			}
+			isPrompting = true;
+			try {
+				const name = document.uri.path.slice(document.uri.path.lastIndexOf("/") + 1);
+				const message = vscode.l10n.t(
+					"'{0}' has changed on disk, but you have unsaved changes. Saving now will overwrite the file on disk with your changes.",
+					name,
+				);
+				const selected = await vscode.window.showWarningMessage(message, overwrite, revert);
+				if (selected === overwrite) {
+					await this.runInEditor(document, "workbench.action.files.save");
+				} else if (selected === revert) {
+					await this.revertInEditor(document);
+				}
+			} finally {
+				isPrompting = false;
 			}
 		};
 
@@ -159,17 +181,8 @@ export class HexEditorProvider implements vscode.CustomEditorProvider<HexDocumen
 				return;
 			}
 
-			const uri = document.uri.toString();
-			for (const group of vscode.window.tabGroups.all) {
-				for (const tab of group.tabs) {
-					if (
-						tab.input instanceof vscode.TabInputCustom &&
-						tab.input.viewType === HexEditorProvider.viewType &&
-						tab.input.uri.toString() === uri
-					) {
-						vscode.window.tabGroups.close(tab, true);
-					}
-				}
+			for (const tab of findTabs(document.uri)) {
+				vscode.window.tabGroups.close(tab, true);
 			}
 		};
 
@@ -207,6 +220,39 @@ export class HexEditorProvider implements vscode.CustomEditorProvider<HexDocumen
 		vscode.CustomDocumentEditEvent<HexDocument>
 	>();
 	public readonly onDidChangeCustomDocument = this._onDidChangeCustomDocument.event;
+
+	/**
+	 * Reverts the document through VS Code, so that it also resets the
+	 * document's dirty state and undo stack. VS Code can only revert the active
+	 * editor, so this shows the document's editor first.
+	 */
+	private revertInEditor(document: HexDocument): Promise<void> {
+		return this.runInEditor(document, "workbench.action.files.revert");
+	}
+
+	/**
+	 * Runs a command that acts on the active editor for the document's hex
+	 * editor. Unlike `workspace.save(uri)`, which force-saves every editor of the
+	 * file (such as a text editor next to the hex editor), this only affects the
+	 * hex editor.
+	 */
+	private async runInEditor(
+		document: HexDocument,
+		command: "workbench.action.files.save" | "workbench.action.files.revert",
+	): Promise<void> {
+		const [tab] = findTabs(document.uri);
+		if (!tab) {
+			return;
+		}
+		await vscode.commands.executeCommand("vscode.openWith", document.uri, viewType, {
+			viewColumn: tab.group.viewColumn,
+			preserveFocus: false,
+		});
+		const [activeTab] = findTabs(document.uri).filter(t => t.isActive && t.group.isActive);
+		if (activeTab) {
+			await vscode.commands.executeCommand(command);
+		}
+	}
 
 	public async saveCustomDocument(
 		document: HexDocument,

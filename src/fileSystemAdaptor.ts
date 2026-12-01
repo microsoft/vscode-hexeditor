@@ -223,6 +223,10 @@ class NativeFileAccessor implements FileAccessor {
 			for (const { data, offset } of ops) {
 				await fd.write(data, 0, data.byteLength, offset);
 			}
+			// Windows only finalizes the modification time once the written handle
+			// closes, so close it now for the file to be in its saved state when the
+			// save completes. The handle is reopened on the next access.
+			await this.handle.close();
 		});
 	}
 

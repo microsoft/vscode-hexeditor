@@ -123,10 +123,24 @@ describe("HexDocument", () => {
 		doc.insert(10, new Uint8Array([10]));
 		await doc.save();
 		expect(doc.isSynced).to.equal(true);
-		expect(doc.lastSave).to.be.greaterThan(0);
 		expect(Array.from(await fs.readFile(file.fsPath))).to.deep.equal([
 			0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10,
 		]);
+	});
+
+	it("finds each change to its file once, except changes it saved", async () => {
+		const file = await getTempFile(original);
+		const doc = await open(file);
+		// For example, a late change event for the write that created the file.
+		expect(await doc.hasFileChanged()).to.equal(false);
+
+		await fs.writeFile(file.fsPath, new Uint8Array([1, 2, 3]));
+		expect(await doc.hasFileChanged()).to.equal(true);
+		expect(await doc.hasFileChanged()).to.equal(false);
+
+		doc.insert(0, new Uint8Array([9]));
+		await doc.save();
+		expect(await doc.hasFileChanged()).to.equal(false);
 	});
 
 	it("reverts unsaved edits and notifies listeners", async () => {
