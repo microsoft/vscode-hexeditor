@@ -29,7 +29,7 @@ In order to download necessary tools, clone the repository, and install dependen
 You'll need the following tools:
 
 - [Git](https://git-scm.com)
-- [Node.JS](https://nodejs.org/en/), **x64**, version `>= 22.13`
+- [Node.JS](https://nodejs.org/en/), **x64**, version `24.x`
 
 ```
 cd vscode-hexeditor
