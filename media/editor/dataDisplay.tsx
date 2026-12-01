@@ -588,13 +588,15 @@ const DataPageContents: React.FC<IDataPageProps> = props => {
 	);
 };
 
-const DataCell: React.FC<{
-	offset: number;
-	value: number;
-	isChar: boolean;
-	isAppend: boolean;
-	className?: string;
-}> = ({ offset, value, className, children, isChar, isAppend }) => {
+const DataCell: React.FC<
+	React.PropsWithChildren<{
+		offset: number;
+		value: number;
+		isChar: boolean;
+		isAppend: boolean;
+		className?: string;
+	}>
+> = ({ offset, value, className, children, isChar, isAppend }) => {
 	const elRef = useRef<HTMLSpanElement | null>(null);
 	const focusedElement = new FocusedElement(isChar, offset);
 	const ctx = useDisplayContext();

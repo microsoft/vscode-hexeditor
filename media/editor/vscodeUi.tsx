@@ -72,11 +72,13 @@ export const VsIconButton = React.forwardRef<
 	<VsIconButtonInner ref={ref} role="button" {...props} aria-label={props.title} />
 ));
 
-export const VsIconCheckbox: React.FC<{
-	checked: boolean;
-	title: string;
-	onToggle: (checked: boolean) => void;
-}> = ({ checked, title, onToggle, children }) => (
+export const VsIconCheckbox: React.FC<
+	React.PropsWithChildren<{
+		checked: boolean;
+		title: string;
+		onToggle: (checked: boolean) => void;
+	}>
+> = ({ checked, title, onToggle, children }) => (
 	<VsIconButton
 		role="checkbox"
 		title={title}
@@ -89,6 +91,7 @@ export const VsIconCheckbox: React.FC<{
 
 export interface IPopoverProps {
 	anchor: Element | VirtualElement | null;
+	children?: React.ReactNode;
 	className?: string;
 	focusable?: boolean;
 	visible: boolean;
