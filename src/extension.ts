@@ -28,12 +28,14 @@ function readConfigFromPackageJson(extension: vscode.Extension<any>): {
 }
 
 function reopenWithHexEditor() {
-	const activeTabInput = vscode.window.tabGroups.activeTabGroup.activeTab?.input as {
-		[key: string]: any;
-		uri: vscode.Uri | undefined;
-	};
-	if (activeTabInput.uri) {
-		vscode.commands.executeCommand("vscode.openWith", activeTabInput.uri, "hexEditor.hexedit");
+	const activeTabInput = vscode.window.tabGroups.activeTabGroup.activeTab?.input as
+		{ uri?: unknown } | undefined;
+	return openWithHexEditor(activeTabInput?.uri);
+}
+
+function openWithHexEditor(resource: unknown) {
+	if (resource instanceof vscode.Uri) {
+		return vscode.commands.executeCommand("vscode.openWith", resource, "hexEditor.hexedit");
 	}
 }
 

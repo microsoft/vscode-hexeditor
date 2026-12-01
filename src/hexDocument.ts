@@ -438,10 +438,12 @@ export class HexDocument extends Disposable implements vscode.CustomDocument {
 	}
 
 	/**
-	 * Utility function to parse a number. Only hex and decimal supported
+	 * Utility function to parse a number. Only hex and decimal supported.
+	 * Returns 0 for anything else.
 	 */
 	private static parseHexOrDecInt(str: string): number {
 		str = str.toLowerCase();
-		return str.startsWith("0x") ? parseInt(str.substring(2), 16) : parseInt(str, 10);
+		const value = str.startsWith("0x") ? parseInt(str.substring(2), 16) : parseInt(str, 10);
+		return Number.isSafeInteger(value) && value >= 0 ? value : 0;
 	}
 }

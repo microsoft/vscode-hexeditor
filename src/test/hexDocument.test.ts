@@ -43,6 +43,8 @@ describe("HexDocument", () => {
 		expect((await open(file)).baseAddress).to.equal(0);
 		expect((await open(file.with({ query: "baseAddress=0x1F0" }))).baseAddress).to.equal(0x1f0);
 		expect((await open(file.with({ query: "baseAddress=32" }))).baseAddress).to.equal(32);
+		expect((await open(file.with({ query: "baseAddress=0xZZ" }))).baseAddress).to.equal(0);
+		expect((await open(file.with({ query: "baseAddress=-5" }))).baseAddress).to.equal(0);
 	});
 
 	it("restores unsaved edits from a backup", async () => {

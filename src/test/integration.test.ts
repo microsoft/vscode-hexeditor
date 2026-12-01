@@ -310,6 +310,20 @@ describe("hex editor (integration)", function () {
 		await backup.delete();
 	});
 
+	it("reopens the active file in the hex editor", async () => {
+		// There's nothing to reopen without an editor, which used to throw.
+		await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+		await vscode.commands.executeCommand("hexEditor.openFile");
+
+		const uri = await getTempFile(new TextEncoder().encode("hello"));
+		await vscode.window.showTextDocument(uri);
+		await vscode.commands.executeCommand("hexEditor.openFile");
+		await waitFor(
+			() => registry.activeDocument?.uri.toString() === uri.toString(),
+			"the hex editor to open",
+		);
+	});
+
 	describe("when the file changes on disk", () => {
 		const showWarningMessage = vscode.window.showWarningMessage;
 		let prompts: string[];
