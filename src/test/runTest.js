@@ -100,7 +100,13 @@ async function main() {
 			],
 		});
 	} finally {
-		fs.rmSync(userDataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+		// VS Code's child processes can still hold files in the profile open for
+		// a moment after it exits (notably on Windows), so cleanup is best-effort.
+		try {
+			fs.rmSync(userDataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+		} catch (e) {
+			console.warn(`Could not remove ${userDataDir}: ${e}`);
+		}
 		if (args.coverage && fs.existsSync(coverageTmp)) {
 			reportCoverage(coverageTmp);
 		}
