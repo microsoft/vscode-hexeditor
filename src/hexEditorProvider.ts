@@ -94,6 +94,16 @@ const showLengthChangesUnsupported = () =>
 
 const viewType = "hexEditor.hexedit";
 
+/**
+ * Logs an error from working with the document, unless the document closed,
+ * which makes its pending reads fail.
+ */
+const reportError = (document: HexDocument, error: unknown) => {
+	if (!document.isDisposed) {
+		console.error(error);
+	}
+};
+
 /** Finds the tabs of hex editors for the resource. */
 const findTabs = (uri: vscode.Uri) =>
 	vscode.window.tabGroups.all
@@ -145,7 +155,13 @@ export class HexEditorProvider implements vscode.CustomEditorProvider<HexDocumen
 		disposables.push(diff);
 		disposables.push(
 			document.onDidRevert(async () => {
-				const replaceFileSize = (await document.size()) ?? null;
+				let replaceFileSize: number | null;
+				try {
+					replaceFileSize = (await document.size()) ?? null;
+				} catch (e) {
+					reportError(document, e);
+					return;
+				}
 				for (const messaging of this._registry.getMessaging(document)) {
 					messaging.sendEvent({
 						type: MessageType.SetEdits,
@@ -236,7 +252,11 @@ export class HexEditorProvider implements vscode.CustomEditorProvider<HexDocumen
 		_token: vscode.CancellationToken,
 	): Promise<void> {
 		const messageHandler: ExtensionHostMessageHandler = new MessageHandler(
-			message => this.onMessage(messageHandler, document, message),
+			message =>
+				this.onMessage(messageHandler, document, message).catch(e => {
+					reportError(document, e);
+					return undefined;
+				}),
 			message => webviewPanel.webview.postMessage(message),
 		);
 

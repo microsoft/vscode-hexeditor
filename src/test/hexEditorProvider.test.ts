@@ -12,7 +12,7 @@ import { HexDocumentModel } from "../../shared/hexDocumentModel";
 import { MessageType } from "../../shared/protocol";
 import { HexDocument } from "../hexDocument";
 import { HexEditorProvider } from "../hexEditorProvider";
-import { getTestFileAccessor } from "./util";
+import { getTempFile, getTestFileAccessor } from "./util";
 
 const findHexEditorTab = (uri: vscode.Uri) =>
 	vscode.window.tabGroups.all
@@ -25,7 +25,7 @@ const findHexEditorTab = (uri: vscode.Uri) =>
 		);
 
 const waitFor = async (predicate: () => boolean, timeout = 5000) => {
-	for (const start = Date.now(); Date.now() - start < timeout; ) {
+	for (const start = Date.now(); Date.now() - start < timeout;) {
 		if (predicate()) {
 			return true;
 		}
@@ -108,5 +108,76 @@ describe("HexEditorProvider", () => {
 		document.dispose();
 
 		expect(sent).to.deep.equal([{ type: MessageType.Saved, unsavedEditIndex: 1 }]);
+	});
+});
+
+describe("HexEditorProvider closing documents", () => {
+	const telemetry = { sendTelemetryEvent: () => undefined };
+	const registry = {
+		getDiff: () => ({ builder: undefined, dispose: () => undefined }),
+		getMessaging: () => [],
+		add: () => ({ dispose: () => undefined }),
+	};
+
+	/** Collects rejections nothing handled while the function runs. */
+	const unhandledRejections = async (fn: () => Promise<void>) => {
+		const rejections: unknown[] = [];
+		const onRejection = (reason: unknown) => rejections.push(reason);
+		process.on("unhandledRejection", onRejection);
+		try {
+			await fn();
+			await new Promise(r => setTimeout(r, 100));
+		} finally {
+			process.off("unhandledRejection", onRejection);
+		}
+		return rejections;
+	};
+
+	const openDocument = async (provider: HexEditorProvider) =>
+		provider.openCustomDocument(
+			await getTempFile(new Uint8Array([1, 2, 3, 4])),
+			{ backupId: undefined, untitledDocumentData: undefined },
+			new vscode.CancellationTokenSource().token,
+		);
+
+	it("doesn't fail when closed while reloading after a revert", async () => {
+		const provider = new HexEditorProvider({} as any, telemetry as any, {} as any, registry as any);
+		const rejections = await unhandledRejections(async () => {
+			const document = await openDocument(provider);
+			await document.revert();
+			document.dispose();
+		});
+		expect(rejections).to.deep.equal([]);
+	});
+
+	it("doesn't fail when closed while the webview reads from it", async () => {
+		const context = { extensionUri: vscode.Uri.file("/extension") };
+		const provider = new HexEditorProvider(
+			context as any,
+			telemetry as any,
+			{} as any,
+			registry as any,
+		);
+		let receive!: (message: unknown) => void;
+		const panel = {
+			onDidDispose: () => ({ dispose: () => undefined }),
+			webview: {
+				cspSource: "",
+				asWebviewUri: (uri: vscode.Uri) => uri,
+				postMessage: async () => true,
+				onDidReceiveMessage: (listener: (message: unknown) => void) => {
+					receive = listener;
+					return { dispose: () => undefined };
+				},
+			},
+		};
+
+		const rejections = await unhandledRejections(async () => {
+			const document = await openDocument(provider);
+			await provider.resolveCustomEditor(document, panel as any, undefined as any);
+			receive({ messageId: 0, body: { type: MessageType.ReadRangeRequest, offset: 0, bytes: 4 } });
+			document.dispose();
+		});
+		expect(rejections).to.deep.equal([]);
 	});
 });

@@ -198,6 +198,7 @@ export class HexDocument extends Disposable implements vscode.CustomDocument {
 	dispose(): void {
 		// Notify subsribers to the custom document we are disposing of it
 		this._onDidDispose.fire();
+		this.searchProvider.cancel();
 		this.model.dispose();
 		// Disposes of all the events attached to the custom document
 		super.dispose();
