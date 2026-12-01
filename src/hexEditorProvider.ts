@@ -331,9 +331,15 @@ export class HexEditorProvider implements vscode.CustomEditorProvider<HexDocumen
 		return settings;
 	}
 
-	private writeEditorSettings(settings: IEditorSettings) {
+	private writeEditorSettings(settings: IEditorSettings): Promise<unknown> {
 		const config = vscode.workspace.getConfiguration("hexeditor");
+		const updates: Thenable<void>[] = [];
 		for (const key of editorSettingsKeys) {
+			// Only write what changed, so unrelated defaults don't get pinned in settings.json.
+			if (config.get(key) === settings[key]) {
+				continue;
+			}
+
 			const existing = config.inspect(key);
 			const target = !existing
 				? vscode.ConfigurationTarget.Global
@@ -342,8 +348,9 @@ export class HexEditorProvider implements vscode.CustomEditorProvider<HexDocumen
 					: existing.workspaceValue !== undefined
 						? vscode.ConfigurationTarget.Workspace
 						: vscode.ConfigurationTarget.Global;
-			config.update(key, settings[key], target);
+			updates.push(config.update(key, settings[key], target));
 		}
+		return Promise.all(updates);
 	}
 
 	private async onMessage(

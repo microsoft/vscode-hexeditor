@@ -42,7 +42,7 @@ describe("HexEditorProvider guards", () => {
 		provider.onDidChangeCustomDocument(e => changes.push(e));
 		const send = (document: HexDocument, message: FromWebviewMessage) =>
 			(provider as any).onMessage({ sendEvent: () => undefined }, document, message);
-		return { changes, send };
+		return { provider, changes, send };
 	};
 
 	const editMessages: FromWebviewMessage[] = [
@@ -76,5 +76,25 @@ describe("HexEditorProvider guards", () => {
 
 		expect(document.edits).to.have.lengthOf(3);
 		expect(changes).to.have.lengthOf(3);
+	});
+
+	it("only persists editor settings that changed", async () => {
+		const config = () => vscode.workspace.getConfiguration("hexeditor");
+		const { provider } = createProvider();
+		const current = (provider as any).readEditorSettings();
+		try {
+			await (provider as any).writeEditorSettings({
+				...current,
+				columnWidth: current.columnWidth + 1,
+			});
+			expect(config().inspect("columnWidth")?.globalValue).to.equal(current.columnWidth + 1);
+			for (const key of Object.keys(current).filter(k => k !== "columnWidth")) {
+				expect(config().inspect(key)?.globalValue, key).to.equal(undefined);
+			}
+		} finally {
+			for (const key of Object.keys(current)) {
+				await config().update(key, undefined, vscode.ConfigurationTarget.Global);
+			}
+		}
 	});
 });
