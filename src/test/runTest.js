@@ -3,6 +3,9 @@
  *--------------------------------------------------------*/
 
 // Usage: node ./src/test/runTest.js [--grep <pattern>] [--coverage]
+// Set VSCODE_TEST_VERSION to test with a specific VS Code version or "insiders".
+// The tests need an extension host that can require() ESM (Node >= 22.12) since
+// mocha and chai are ESM-only.
 // Expects `npm run compile` (or `npm test`, which runs it) to have built out/test.js.
 
 const cp = require("child_process");
@@ -35,7 +38,9 @@ function parseArgs(argv) {
  * which @vscode/test-electron < 3 doesn't know about.
  */
 async function getVSCodeExecutable() {
-	const executable = await downloadAndUnzipVSCode({ version: process.env.VSCODE_TEST_VERSION });
+	const executable = await downloadAndUnzipVSCode({
+		version: process.env.VSCODE_TEST_VERSION || undefined,
+	});
 	if (process.platform === "darwin" && !fs.existsSync(executable)) {
 		for (const name of ["Code", "Code - Insiders"]) {
 			const candidate = path.join(path.dirname(executable), name);
