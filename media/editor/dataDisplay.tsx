@@ -27,6 +27,7 @@ import {
 } from "./dataDisplayContext";
 import { DataInspectorAside } from "./dataInspector";
 import { useGlobalHandler, useLastAsyncRecoilValue } from "./hooks";
+import { getNavigationDelta } from "./keyboardNavigation";
 import { getRowSelectionRange } from "./rowSelection";
 import * as select from "./state";
 import { strings } from "./strings";
@@ -304,40 +305,13 @@ export const DataDisplay: React.FC = () => {
 			}
 
 			const current = ctx.focusedElement || FocusedElement.zero;
-			const displayedBytes = select.getDisplayedBytes(dimensions, columnWidth);
-
-			let delta = 0;
-			switch (e.key) {
-				case "ArrowLeft":
-					delta = -1;
-					break;
-				case "ArrowRight":
-					delta = 1;
-					break;
-				case "ArrowDown":
-					delta = columnWidth;
-					break;
-				case "ArrowUp":
-					delta = -columnWidth;
-					break;
-				case "Home":
-					delta = -current.byte;
-					break;
-				case "End":
-					delta = fileSize === undefined ? displayedBytes : fileSize - current.byte - 1;
-					break;
-				case "PageUp":
-					delta = -displayedBytes;
-					break;
-				case "PageDown":
-				case "Space":
-					delta = displayedBytes;
-					break;
-			}
-
-			if (e.altKey) {
-				delta *= 8;
-			}
+			const delta = getNavigationDelta(e, {
+				byte: current.byte,
+				columnWidth,
+				displayedBytes: select.getDisplayedBytes(dimensions, columnWidth),
+				fileSize,
+				isMac,
+			});
 
 			const next = new FocusedElement(
 				current.char,
