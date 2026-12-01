@@ -274,7 +274,7 @@ class SimpleFileAccessor implements FileAccessor {
 	constructor(uri: vscode.Uri) {
 		this.uri = uri.toString();
 		this.fsPath = uri.fsPath;
-		this.isReadonly = vscode.workspace.fs.isWritableFileSystem(this.uri) === false;
+		this.isReadonly = vscode.workspace.fs.isWritableFileSystem(uri.scheme) === false;
 	}
 
 	watch(onDidChange: () => void, onDidDelete: () => void): vscode.Disposable {

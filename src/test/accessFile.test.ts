@@ -156,11 +156,17 @@ describe("accessFile", () => {
 
 	describe("other file systems", () => {
 		const memfs = new MemoryFileSystem();
+		const readonlyMemfs = new MemoryFileSystem();
 		const disposables: vscode.Disposable[] = [];
 		const uri = vscode.Uri.from({ scheme: "hextest-memfs", path: "/file.bin" });
 
 		before(() => {
-			disposables.push(vscode.workspace.registerFileSystemProvider("hextest-memfs", memfs));
+			disposables.push(
+				vscode.workspace.registerFileSystemProvider("hextest-memfs", memfs),
+				vscode.workspace.registerFileSystemProvider("hextest-memfs-ro", readonlyMemfs, {
+					isReadonly: true,
+				}),
+			);
 		});
 		after(() => disposables.forEach(d => d.dispose()));
 		beforeEach(() => memfs.files.set(uri.path, original.slice()));
@@ -172,6 +178,13 @@ describe("accessFile", () => {
 			expect(await accessor.getSize()).to.equal(10);
 			expect(await read(accessor, 4, 3)).to.deep.equal([4, 5, 6]);
 			expect(await read(accessor, 10, 3)).to.deep.equal([]);
+		});
+
+		it("is read-only on read-only file systems", async () => {
+			const roUri = uri.with({ scheme: "hextest-memfs-ro" });
+			readonlyMemfs.files.set(roUri.path, original.slice());
+			const accessor = await accessFile(roUri);
+			expect(accessor.isReadonly).to.equal(true);
 		});
 
 		it("writes bulk edits", async () => {
