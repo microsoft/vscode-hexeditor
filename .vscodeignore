@@ -17,3 +17,5 @@ vsc-extension-quickstart.md
 build
 *.tgz
 *.vsix
+coverage/**
+.c8rc.json

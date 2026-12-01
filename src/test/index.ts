@@ -4,8 +4,12 @@
 
 import Mocha from "mocha";
 import { testFiles } from "test-files:";
+import { startCoverage } from "./coverage";
 
 export async function run(): Promise<void> {
+	const coverageDir = process.env.HEXEDITOR_COVERAGE_DIR;
+	const writeCoverage = coverageDir ? await startCoverage(coverageDir) : undefined;
+
 	const mocha = new Mocha({
 		ui: "bdd",
 		color: true,
@@ -28,13 +32,17 @@ export async function run(): Promise<void> {
 		}
 	}
 
-	return new Promise((c, e) => {
-		mocha.run(failures => {
-			if (failures > 0) {
-				e(new Error(`${failures} tests failed.`));
-			} else {
-				c();
-			}
+	try {
+		await new Promise<void>((c, e) => {
+			mocha.run(failures => {
+				if (failures > 0) {
+					e(new Error(`${failures} tests failed.`));
+				} else {
+					c();
+				}
+			});
 		});
-	});
+	} finally {
+		await writeCoverage?.();
+	}
 }

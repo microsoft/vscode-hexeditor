@@ -7,6 +7,9 @@ const svgrJsx = require("@svgr/plugin-jsx");
 const css = require("esbuild-css-modules-plugin");
 
 const watch = process.argv.includes("--watch");
+// Coverage builds keep the node extension bundle unminified and source-mapped
+// so that V8 coverage can be mapped back to the TypeScript sources.
+const coverage = process.argv.includes("--coverage");
 const minify = !watch || process.argv.includes("--minify");
 const defineProd = process.argv.includes("--defineProd");
 
@@ -42,6 +45,20 @@ const testFilesPlugin = {
 	},
 };
 
+/**
+ * v8-to-istanbul (used by c8) filters remapped coverage using the raw source
+ * map paths, which esbuild writes relative to the output file. Make them
+ * absolute in coverage builds so include/exclude rules apply correctly.
+ */
+async function absolutizeSourceMap(outfile) {
+	const mapFile = `${outfile}.map`;
+	const map = JSON.parse(await fs.promises.readFile(mapFile, "utf8"));
+	map.sources = map.sources.map(s =>
+		/^[a-z][a-z0-9+.-]*:/i.test(s) ? s : path.resolve(path.dirname(outfile), s),
+	);
+	await fs.promises.writeFile(mapFile, JSON.stringify(map));
+}
+
 function build(options) {
 	(async () => {
 		if (watch) {
@@ -49,6 +66,9 @@ function build(options) {
 			await context.watch();
 		} else {
 			await esbuild.build(options);
+			if (coverage && options.sourcemap) {
+				await absolutizeSourceMap(options.outfile);
+			}
 		}
 	})().catch(() => process.exit(1));
 }
@@ -75,8 +95,8 @@ build({
 	tsconfig: "./tsconfig.json",
 	bundle: true,
 	external: ["vscode"],
-	sourcemap: watch,
-	minify,
+	sourcemap: watch || coverage,
+	minify: minify && !coverage,
 	platform: "node",
 	outfile: "dist/extension.js",
 });

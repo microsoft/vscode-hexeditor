@@ -251,7 +251,8 @@
     "lint": "eslint src",
     "fmt": "prettier --write \"{src,media,shared}/**/*.{ts,tsx}\" && npm run lint -- --fix",
     "watch": "node .esbuild.config.js --watch",
-    "test": "npm run compile && node ./src/test/runTest.js"
+    "test": "npm run compile && node ./src/test/runTest.js",
+    "test:coverage": "tsc --noEmit && node .esbuild.config.js --coverage && node ./src/test/runTest.js --coverage"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
@@ -265,6 +266,7 @@
     "@types/vscode": "~1.89.0",
     "@typescript/native": "npm:typescript@^7.0.2",
     "@vscode/test-electron": "^3.1.0",
+    "c8": "^12.0.0",
     "chai": "^6.3.0",
     "esbuild": "^0.28.2",
     "esbuild-css-modules-plugin": "^3.1.5",

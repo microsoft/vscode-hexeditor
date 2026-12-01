@@ -2,9 +2,10 @@
  * Copyright (C) Microsoft Corporation. All rights reserved.
  *--------------------------------------------------------*/
 
-// Usage: node ./src/test/runTest.js [--grep <pattern>]
+// Usage: node ./src/test/runTest.js [--grep <pattern>] [--coverage]
 // Expects `npm run compile` (or `npm test`, which runs it) to have built out/test.js.
 
+const cp = require("child_process");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
@@ -13,9 +14,11 @@ const { downloadAndUnzipVSCode, runTests } = require("@vscode/test-electron");
 const root = path.resolve(__dirname, "../..");
 
 function parseArgs(argv) {
-	const args = { grep: undefined };
+	const args = { coverage: false, grep: undefined };
 	for (let i = 0; i < argv.length; i++) {
-		if (argv[i] === "--grep" || argv[i] === "-g") {
+		if (argv[i] === "--coverage") {
+			args.coverage = true;
+		} else if (argv[i] === "--grep" || argv[i] === "-g") {
 			args.grep = argv[++i];
 		} else if (argv[i].startsWith("--grep=")) {
 			args.grep = argv[i].slice("--grep=".length);
@@ -44,6 +47,18 @@ async function getVSCodeExecutable() {
 	return executable;
 }
 
+function reportCoverage(tempDirectory) {
+	const c8 = require.resolve("c8/bin/c8.js");
+	const result = cp.spawnSync(
+		process.execPath,
+		[c8, "report", "--temp-directory", tempDirectory],
+		{ cwd: root, stdio: "inherit" },
+	);
+	if (result.status !== 0) {
+		throw new Error(`c8 report exited with code ${result.status}`);
+	}
+}
+
 async function main() {
 	const args = parseArgs(process.argv.slice(2));
 	const extensionTestsPath = path.resolve(root, "out/test.js");
@@ -54,6 +69,12 @@ async function main() {
 	const extensionTestsEnv = {};
 	if (args.grep) {
 		extensionTestsEnv.MOCHA_GREP = args.grep;
+	}
+
+	const coverageTmp = path.join(root, "coverage", "tmp");
+	if (args.coverage) {
+		fs.rmSync(coverageTmp, { recursive: true, force: true });
+		extensionTestsEnv.HEXEDITOR_COVERAGE_DIR = coverageTmp;
 	}
 
 	// VS Code puts its IPC socket in the user data dir. The default location
@@ -75,6 +96,9 @@ async function main() {
 		});
 	} finally {
 		fs.rmSync(userDataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+		if (args.coverage && fs.existsSync(coverageTmp)) {
+			reportCoverage(coverageTmp);
+		}
 	}
 }
 
