@@ -9,7 +9,9 @@ import { join } from "path";
 import * as vscode from "vscode";
 import { inspectableTypes } from "../../media/editor/dataInspectorProperties";
 import { HexDocumentModel } from "../../shared/hexDocumentModel";
+import { HexDocumentEditOp } from "../../shared/hexDocumentModel";
 import { MessageType } from "../../shared/protocol";
+import { Backup } from "../backup";
 import { HexDocument } from "../hexDocument";
 import { HexEditorProvider } from "../hexEditorProvider";
 import { getTempFile, getTestFileAccessor } from "./util";
@@ -59,6 +61,39 @@ describe("HexEditorProvider", () => {
 		await fs.unlink(uri.fsPath);
 
 		expect(await waitFor(() => !findHexEditorTab(uri))).to.equal(true, "editor was not closed");
+	});
+
+	it("warns when restoring edits backed up for a different version of the file", async () => {
+		const registry = { getDiff: () => ({ builder: undefined, dispose: () => undefined }) };
+		const telemetry = { sendTelemetryEvent: () => undefined };
+		const provider = new HexEditorProvider({} as any, telemetry as any, {} as any, registry as any);
+		const uri = vscode.Uri.file(join(dir, "restored.bin"));
+		await fs.writeFile(uri.fsPath, new Uint8Array([1, 2, 3]));
+		const backupUri = vscode.Uri.file(join(dir, "restored.backup"));
+		await new Backup(backupUri).write(
+			[{ op: HexDocumentEditOp.Insert, offset: 0, value: new Uint8Array([9]) }],
+			{ size: 3, mtime: 0 },
+		);
+
+		const showWarningMessage = vscode.window.showWarningMessage;
+		const warnings: string[] = [];
+		(vscode.window as { showWarningMessage: unknown }).showWarningMessage = (message: string) => {
+			warnings.push(message);
+			return Promise.resolve(undefined);
+		};
+		try {
+			const document = await provider.openCustomDocument(
+				uri,
+				{ backupId: backupUri.toString(), untitledDocumentData: undefined },
+				new vscode.CancellationTokenSource().token,
+			);
+			document.dispose();
+		} finally {
+			vscode.window.showWarningMessage = showWarningMessage;
+		}
+
+		expect(warnings).to.have.lengthOf(1);
+		expect(warnings[0]).to.contain("restored.bin");
 	});
 
 	it("sends the sidebar data inspector enough bytes for every type (#565)", async () => {

@@ -70,3 +70,6 @@ export const getBaseName = (path: string): string => {
 	filename = filename.substring(0, filename.lastIndexOf(".")) || filename;
 	return filename.replace(/[^a-z0-9]/gi, "");
 };
+
+/** Gets the last segment of a path, such as the name of a file. */
+export const getFileName = (path: string): string => path.slice(path.lastIndexOf("/") + 1);

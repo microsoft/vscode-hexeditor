@@ -61,6 +61,48 @@ describe("HexDocument", () => {
 		expect(await readAllWithEdits(doc)).to.deep.equal([0, 42, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
 	});
 
+	it("flags restored edits that were backed up for a different version of the file", async () => {
+		const file = await getTempFile(original);
+		const doc = await open(file);
+		doc.insert(0, new Uint8Array([42]));
+		const backupUri = await getTempFile();
+		await doc.backup(backupUri);
+
+		const restore = async () => {
+			const restored = await HexDocument.create(
+				file,
+				{ backupId: backupUri.toString(), untitledDocumentData: undefined },
+				telemetry,
+				undefined,
+			);
+			documents.push(restored.document);
+			return restored;
+		};
+		expect((await restore()).isBackupOutdated).to.equal(false);
+
+		await fs.writeFile(file.fsPath, new Uint8Array([9, 9]));
+		const outdated = await restore();
+		expect(outdated.isBackupOutdated).to.equal(true);
+		expect(outdated.document.edits).to.deep.equal(doc.edits);
+	});
+
+	it("opens without the edits of a backup that can't be read", async () => {
+		const backupUri = await getTempFile(new TextEncoder().encode("{ not json"));
+		const showErrorMessage = vscode.window.showErrorMessage;
+		const errors: string[] = [];
+		(vscode.window as { showErrorMessage: unknown }).showErrorMessage = (message: string) => {
+			errors.push(message);
+			return Promise.resolve(undefined);
+		};
+		try {
+			const doc = await open(await getTempFile(original), { backupId: backupUri.toString() });
+			expect(doc.edits).to.deep.equal([]);
+			expect(errors).to.have.lengthOf(1);
+		} finally {
+			vscode.window.showErrorMessage = showErrorMessage;
+		}
+	});
+
 	it("flags large files that can't be read incrementally", async () => {
 		const maxSize = vscode.workspace.getConfiguration().get<number>("hexeditor.maxFileSize")!;
 		const big = await open(vscode.Uri.parse("untitled:big.bin"), {
@@ -166,9 +208,11 @@ describe("HexDocument", () => {
 		const destination = await getTempFile();
 		const backup = await doc.backup(destination);
 		expect(backup.id).to.equal(destination.toString());
-		expect(await new Backup(destination).read()).to.deep.equal([
+		const { edits, file } = await new Backup(destination).read();
+		expect(edits).to.deep.equal([
 			{ op: HexDocumentEditOp.Insert, offset: 0, value: new Uint8Array([2]) },
 		]);
+		expect(file?.size).to.equal(11);
 
 		await backup.delete();
 		await expectMissing(destination.fsPath);

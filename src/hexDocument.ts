@@ -13,10 +13,21 @@ import {
 	HexDocumentModel,
 } from "../shared/hexDocumentModel";
 import { parseQuery } from "../shared/util/uri";
-import { Backup } from "./backup";
+import { Backup, BackupContents, BackupFileStat } from "./backup";
 import { Disposable } from "./dispose";
 import { accessFile } from "./fileSystemAdaptor";
 import { SearchProvider } from "./searchProvider";
+import { getFileName } from "./util";
+
+/** Gets the size and modification time of the file, if it exists. */
+const statFile = async (uri: vscode.Uri): Promise<BackupFileStat | undefined> => {
+	try {
+		const { size, mtime } = await vscode.workspace.fs.stat(uri);
+		return { size, mtime };
+	} catch {
+		return undefined;
+	}
+};
 
 export interface ISelectionState {
 	/** Number of selected bytes */
@@ -31,15 +42,19 @@ export class HexDocument extends Disposable implements vscode.CustomDocument {
 		{ backupId, untitledDocumentData }: vscode.CustomDocumentOpenContext,
 		telemetryReporter: TelemetryReporter,
 		diffModelBuilder: HexDiffModelBuilder | undefined,
-	): Promise<{ document: HexDocument; accessor: FileAccessor }> {
+	): Promise<{
+		document: HexDocument;
+		accessor: FileAccessor;
+		/** Whether restored edits were backed up for a different version of the file. */
+		isBackupOutdated: boolean;
+	}> {
 		const accessor = await accessFile(uri, untitledDocumentData);
+		const backup = backupId ? await HexDocument.readBackup(uri, backupId) : undefined;
 		const model = new HexDocumentModel({
 			accessor,
 			isFiniteSize: true,
 			supportsLengthChanges: accessor.supportsLengthChanges !== false,
-			edits: backupId
-				? { unsaved: await new Backup(vscode.Uri.parse(backupId)).read(), saved: [] }
-				: undefined,
+			edits: backup && { unsaved: backup.edits, saved: [] },
 		});
 
 		const queries = parseQuery(uri.query);
@@ -67,8 +82,37 @@ export class HexDocument extends Disposable implements vscode.CustomDocument {
 
 		const document = new HexDocument(model, isLargeFile, baseAddress, diffModel);
 		document._editMode = HexDocument.getDefaultEditMode();
-		document.knownFileStat = await document.statFile();
-		return { document, accessor };
+		document.knownFileStat = await statFile(uri);
+
+		let isBackupOutdated = false;
+		if (backup?.file && backup.edits.length) {
+			const current = document.knownFileStat;
+			isBackupOutdated = current?.size !== backup.file.size || current?.mtime !== backup.file.mtime;
+		}
+
+		return { document, accessor, isBackupOutdated };
+	}
+
+	/**
+	 * Reads the backup of unsaved edits. If it can't be read, the user is told
+	 * and the file opens without them, rather than not opening at all.
+	 */
+	private static async readBackup(
+		uri: vscode.Uri,
+		backupId: string,
+	): Promise<BackupContents | undefined> {
+		try {
+			return await new Backup(vscode.Uri.parse(backupId)).read();
+		} catch (e) {
+			vscode.window.showErrorMessage(
+				vscode.l10n.t(
+					"Could not restore the unsaved changes to '{0}': {1}",
+					getFileName(uri.path),
+					e instanceof Error ? e.message : String(e),
+				),
+			);
+			return undefined;
+		}
 	}
 
 	/** Reads the edit mode new documents should start in from the user's settings. */
@@ -85,7 +129,7 @@ export class HexDocument extends Disposable implements vscode.CustomDocument {
 	 * as for writes made before the document opened, or more than once, so
 	 * they're checked against this.
 	 */
-	private knownFileStat?: Pick<vscode.FileStat, "size" | "mtime">;
+	private knownFileStat?: BackupFileStat;
 
 	private _selectionState: ISelectionState = { selected: 0 };
 
@@ -345,7 +389,7 @@ export class HexDocument extends Disposable implements vscode.CustomDocument {
 		try {
 			await this.model.save();
 			if (writesFile) {
-				this.knownFileStat = await this.statFile();
+				this.knownFileStat = await statFile(this.uri);
 			}
 		} finally {
 			this.savesInProgress--;
@@ -359,7 +403,7 @@ export class HexDocument extends Disposable implements vscode.CustomDocument {
 	 */
 	public async hasFileChanged(): Promise<boolean> {
 		const known = this.knownFileStat;
-		const current = await this.statFile();
+		const current = await statFile(this.uri);
 		// If the document saved or found a change meanwhile, `current` may be outdated.
 		if (this.savesInProgress > 0 || this.knownFileStat !== known) {
 			return false;
@@ -369,15 +413,6 @@ export class HexDocument extends Disposable implements vscode.CustomDocument {
 		}
 		this.knownFileStat = current;
 		return true;
-	}
-
-	private async statFile() {
-		try {
-			const { size, mtime } = await vscode.workspace.fs.stat(this.uri);
-			return { size, mtime };
-		} catch {
-			return undefined;
-		}
 	}
 
 	/**
@@ -423,7 +458,8 @@ export class HexDocument extends Disposable implements vscode.CustomDocument {
 	 */
 	async backup(destination: vscode.Uri): Promise<vscode.CustomDocumentBackup> {
 		const backup = new Backup(destination);
-		await backup.write(this.model.unsavedEdits);
+		// Remember the file the edits apply to, so a restore can tell if it changed since.
+		await backup.write(this.model.unsavedEdits, await statFile(this.uri));
 
 		return {
 			id: destination.toString(),

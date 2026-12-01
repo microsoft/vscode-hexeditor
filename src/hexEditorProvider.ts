@@ -34,6 +34,7 @@ import {
 	flattenBuffers,
 	getBaseName,
 	getCorrectArrayBuffer,
+	getFileName,
 	randomString,
 	toInlineScriptJson,
 } from "./util";
@@ -145,12 +146,15 @@ export class HexEditorProvider implements vscode.CustomEditorProvider<HexDocumen
 	): Promise<HexDocument> {
 		const diff = this._registry.getDiff(uri);
 
-		const { document, accessor } = await HexDocument.create(
+		const { document, accessor, isBackupOutdated } = await HexDocument.create(
 			uri,
 			openContext,
 			this._telemetryReporter,
 			diff.builder,
 		);
+		if (isBackupOutdated) {
+			this.warnOutdatedBackup(document);
+		}
 		const disposables: vscode.Disposable[] = [];
 		disposables.push(diff);
 		disposables.push(
@@ -201,10 +205,9 @@ export class HexEditorProvider implements vscode.CustomEditorProvider<HexDocumen
 			}
 			isPrompting = true;
 			try {
-				const name = document.uri.path.slice(document.uri.path.lastIndexOf("/") + 1);
 				const message = vscode.l10n.t(
 					"'{0}' has changed on disk, but you have unsaved changes. Saving now will overwrite the file on disk with your changes.",
-					name,
+					getFileName(document.uri.path),
 				);
 				const selected = await vscode.window.showWarningMessage(message, overwrite, revert);
 				if (selected === overwrite) {
@@ -277,6 +280,24 @@ export class HexEditorProvider implements vscode.CustomEditorProvider<HexDocumen
 		vscode.CustomDocumentEditEvent<HexDocument>
 	>();
 	public readonly onDidChangeCustomDocument = this._onDidChangeCustomDocument.event;
+
+	/**
+	 * Edits restored from a backup are offsets into the file as it was when it
+	 * was backed up, so they may not apply correctly to a file that changed since.
+	 */
+	private async warnOutdatedBackup(document: HexDocument): Promise<void> {
+		const discard = vscode.l10n.t("Discard Changes");
+		const selected = await vscode.window.showWarningMessage(
+			vscode.l10n.t(
+				"'{0}' has changed on disk since its unsaved changes were backed up, so the restored changes may not apply correctly.",
+				getFileName(document.uri.path),
+			),
+			discard,
+		);
+		if (selected === discard) {
+			await this.revertInEditor(document);
+		}
+	}
 
 	/**
 	 * Reverts the document through VS Code, so that it also resets the
