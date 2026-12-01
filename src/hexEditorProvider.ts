@@ -128,11 +128,32 @@ export class HexEditorProvider implements vscode.CustomEditorProvider<HexDocumen
 			}
 		};
 
-		const onDidDelete = () => {
+		const onDidDelete = async () => {
+			// Files are often replaced by deleting and recreating them, so give the
+			// new file a moment to appear before treating this as a deletion.
+			await new Promise(resolve => setTimeout(resolve, 100));
+			try {
+				await vscode.workspace.fs.stat(document.uri);
+				return onDidChange();
+			} catch {
+				// the file is gone
+			}
+
+			// The file isn't held in memory, so it can't be shown once deleted. Close
+			// the editor unless that would discard unsaved edits.
+			if (!document.isSynced) {
+				return;
+			}
+
+			const uri = document.uri.toString();
 			for (const group of vscode.window.tabGroups.all) {
-				for (const editor of group.tabs) {
-					if (editor.input === document) {
-						vscode.window.tabGroups.close(editor, true);
+				for (const tab of group.tabs) {
+					if (
+						tab.input instanceof vscode.TabInputCustom &&
+						tab.input.viewType === HexEditorProvider.viewType &&
+						tab.input.uri.toString() === uri
+					) {
+						vscode.window.tabGroups.close(tab, true);
 					}
 				}
 			}
