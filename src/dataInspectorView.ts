@@ -133,7 +133,7 @@ export class DataInspectorView extends Disposable implements vscode.WebviewViewP
                 <div class="grid-container">
 									<!-- Input elements filled in by dataInspector.ts -->
                   <div class="grid-item endian-select">
-                    <label for="endianness">Endianness</label>
+                    <label for="endianness">${vscode.l10n.t("Endianness")}</label>
                   </div>
                   <div class="grid-item endian-select">
                     <select id="endianness">

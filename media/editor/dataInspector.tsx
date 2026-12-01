@@ -97,7 +97,7 @@ const InspectorContents: React.FC<{
 						<dt>{label}</dt>
 						<dd>
 							{target.length < minBytes ? (
-								<span style={{ opacity: 0.8 }}>End of File</span>
+								<span style={{ opacity: 0.8 }}>{strings.endOfFile}</span>
 							) : (
 								convert(dv, le)
 							)}

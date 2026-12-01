@@ -4,6 +4,7 @@ import React, { KeyboardEvent, useEffect, useState } from "react";
 import ReactDOM from "react-dom";
 import { usePopper } from "react-popper";
 import { useGlobalHandler } from "./hooks";
+import { strings } from "./strings";
 import { clsx, throwOnUndefinedAccessInDev } from "./util";
 import _style from "./vscodeUi.css";
 
@@ -209,7 +210,7 @@ export const VsTooltipPopover: React.FC<IPopoverProps> = props => {
 
 export const VsWidgetPopover: React.FC<IPopoverProps> = props => (
 	<Popover {...props} className={clsx(props.className, style.tooltipPopover, style.widgetPopover)}>
-		<VsIconButton title="Close" onClick={props.hide} className={style.widgetPopoverCloser}>
+		<VsIconButton title={strings.close} onClick={props.hide} className={style.widgetPopoverCloser}>
 			<Close />
 		</VsIconButton>
 		{props.children}

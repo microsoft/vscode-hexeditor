@@ -287,6 +287,8 @@ export class HexEditorProvider implements vscode.CustomEditorProvider<HexDocumen
 			showDecodedText: vscode.l10n.t("Show Decoded Text"),
 			bytesPerRow: vscode.l10n.t("Bytes per row"),
 			close: vscode.l10n.t("Close"),
+			dataInspector: vscode.l10n.t("Data Inspector"),
+			endOfFile: vscode.l10n.t("End of File"),
 		};
 
 		return /* html */ `

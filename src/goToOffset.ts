@@ -9,7 +9,7 @@ export const showGoToOffset = (
 	currentOffset?: number,
 ): void => {
 	const input = vscode.window.createInputBox();
-	input.placeholder = "Enter offset to go to";
+	input.placeholder = vscode.l10n.t("Enter offset to go to");
 	if (currentOffset !== undefined) {
 		// Prefilled and selected so the current offset can be copied or typed over.
 		input.value = `0x${currentOffset.toString(16)}`;

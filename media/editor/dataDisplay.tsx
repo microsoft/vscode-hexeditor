@@ -178,7 +178,7 @@ const DataInspector: React.FC = () => {
 	const [isInspecting, setIsInspecting] = useState(false);
 	return (
 		<DataCellGroup style={{ position: "relative", flexGrow: 1 }}>
-			{isInspecting ? "Data Inspector" : null}
+			{isInspecting ? strings.dataInspector : null}
 			<div
 				className={style.dataInspectorWrap}
 				style={{ "--scrollbar-width": `${getScrollDimensions().width}px` } as React.CSSProperties}

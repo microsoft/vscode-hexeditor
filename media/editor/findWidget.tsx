@@ -352,7 +352,7 @@ export const FindWidget: React.FC = () => {
 			{results.progress < 1 && <VsProgressIndicator />}
 			{!ctx.isReadonly && (
 				<VsIconButton
-					title="Toggle Replace"
+					title={strings.toggleReplace}
 					onClick={toggleFindReplace}
 					className={style.replaceToggle}
 				>
