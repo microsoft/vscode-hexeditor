@@ -42,6 +42,11 @@ const defaultEditorSettings: Readonly<IEditorSettings> = {
 
 const editorSettingsKeys = Object.keys(defaultEditorSettings) as readonly (keyof IEditorSettings)[];
 
+const isEditMessage = (message: FromWebviewMessage) =>
+	message.type === MessageType.MakeEdits ||
+	message.type === MessageType.DoPaste ||
+	message.type === MessageType.RequestDeletes;
+
 export class HexEditorProvider implements vscode.CustomEditorProvider<HexDocument> {
 	public static register(
 		context: vscode.ExtensionContext,
@@ -346,6 +351,10 @@ export class HexEditorProvider implements vscode.CustomEditorProvider<HexDocumen
 		document: HexDocument,
 		message: FromWebviewMessage,
 	): Promise<undefined | ToWebviewMessage> {
+		if (document.isReadonly && isEditMessage(message)) {
+			return;
+		}
+
 		switch (message.type) {
 			// If it's a packet request
 			case MessageType.ReadyRequest:

@@ -199,8 +199,8 @@ export const DataDisplay: React.FC = () => {
 	const copyType = useRecoilValue(select.copyType);
 	const allEditTimeline = useRecoilValue(select.allEditTimeline);
 	const unsavedEditIndex = useRecoilValue(select.unsavedEditIndex);
-	const ctx = useDisplayContext();
 	const setReadonlyWarning = useSetRecoilState(select.showReadonlyWarningForEl);
+	const ctx = useDisplayContext();
 	const [pasting, setPasting] = useState<
 		{ target: HTMLElement; offset: number; data: string } | undefined
 	>();
@@ -380,6 +380,11 @@ export const DataDisplay: React.FC = () => {
 	useGlobalHandler<ClipboardEvent>("paste", evt => {
 		const target = document.activeElement;
 		if (!(target instanceof HTMLElement) || !target.classList.contains(dataCellCls)) {
+			return;
+		}
+
+		if (ctx.isReadonly) {
+			setReadonlyWarning(target);
 			return;
 		}
 
@@ -685,6 +690,11 @@ const DataCell: React.FC<{
 			}
 
 			if (e.key === "Delete") {
+				if (ctx.isReadonly) {
+					setReadonlyWarning(elRef.current);
+					return;
+				}
+
 				// this is a bit of a hack, but this is kind of tricky: we got a delete
 				// for a range, and the edit must be undoable, but we aren't ensured to
 				// have the data paged in for the range. So make a separate request
