@@ -54,6 +54,7 @@ export const showGoToOffset = (
 		if (!accepted) {
 			messaging.sendEvent({ type: MessageType.PopDisplayedOffset });
 		}
+		input.dispose();
 	});
 
 	input.show();
