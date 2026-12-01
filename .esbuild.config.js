@@ -1,4 +1,6 @@
 const esbuild = require("esbuild");
+const fs = require("fs");
+const path = require("path");
 const { readFile } = require("fs/promises");
 const { transform: svgrTransform } = require("@svgr/core");
 const svgrJsx = require("@svgr/plugin-jsx");
@@ -7,6 +9,38 @@ const css = require("esbuild-css-modules-plugin");
 const watch = process.argv.includes("--watch");
 const minify = !watch || process.argv.includes("--minify");
 const defineProd = process.argv.includes("--defineProd");
+
+const testDir = path.join(__dirname, "src", "test");
+
+/**
+ * Resolves `import { testFiles } from "test-files:"` to a module that lazily
+ * imports every `*.test.ts` file under src/test, so new test files can't be
+ * silently left out of the run.
+ */
+const testFilesPlugin = {
+	name: "test-files",
+	setup(build) {
+		build.onResolve({ filter: /^test-files:$/ }, args => ({
+			path: args.path,
+			namespace: "test-files",
+		}));
+		build.onLoad({ filter: /.*/, namespace: "test-files" }, async () => {
+			const files = (await fs.promises.readdir(testDir, { recursive: true }))
+				.map(f => f.split(path.sep).join("/"))
+				.filter(f => f.endsWith(".test.ts"))
+				.sort();
+			const entries = files.map(
+				f => `{ file: ${JSON.stringify(`src/test/${f}`)}, load: () => import(${JSON.stringify(`./${f}`)}) }`,
+			);
+			return {
+				contents: `export const testFiles = [\n${entries.join(",\n")}\n];`,
+				resolveDir: testDir,
+				loader: "js",
+				watchDirs: [testDir, ...files.map(f => path.dirname(path.join(testDir, f)))],
+			};
+		});
+	},
+};
 
 function build(options) {
 	(async () => {
@@ -47,16 +81,18 @@ build({
 	outfile: "dist/extension.js",
 });
 
-// Build the test cases
+// Build the test cases. These are not shipped, so they're always readable and
+// source-mapped, and live outside of dist/.
 build({
 	entryPoints: ["src/test/index.ts"],
 	tsconfig: "./tsconfig.json",
 	bundle: true,
 	external: ["vscode", "mocha", "chai"],
-	sourcemap: watch,
-	minify,
+	sourcemap: true,
+	minify: false,
 	platform: "node",
-	outfile: "dist/test.js",
+	outfile: "out/test.js",
+	plugins: [testFilesPlugin, svgr, css({ v2: true, filter: /\.css$/i })],
 });
 
 build({

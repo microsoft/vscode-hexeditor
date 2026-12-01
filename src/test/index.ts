@@ -1,24 +1,31 @@
-import Mocha from "mocha";
+/*---------------------------------------------------------
+ * Copyright (C) Microsoft Corporation. All rights reserved.
+ *--------------------------------------------------------*/
 
-const fileImports = [
-	() => import("./backup.test"),
-	() => import("./hexDocumentModel.test"),
-	() => import("./searchRequest.test"),
-	() => import("./range.test"),
-];
+import Mocha from "mocha";
+import { testFiles } from "test-files:";
 
 export async function run(): Promise<void> {
-	// Create the mocha test
 	const mocha = new Mocha({
 		ui: "bdd",
 		color: true,
+		grep: process.env.MOCHA_GREP || undefined,
+		forbidOnly: !!process.env.CI,
 	});
 
-	for (const doImport of fileImports) {
-		mocha.suite.emit(Mocha.Suite.constants.EVENT_FILE_PRE_REQUIRE, global, doImport, mocha);
-		await doImport();
-		mocha.suite.emit(Mocha.Suite.constants.EVENT_FILE_REQUIRE, {}, doImport, mocha);
-		mocha.suite.emit(Mocha.Suite.constants.EVENT_FILE_POST_REQUIRE, global, doImport, mocha);
+	if (testFiles.length === 0) {
+		throw new Error("No test files were found in src/test");
+	}
+
+	for (const { file, load } of testFiles) {
+		const before = mocha.suite.total();
+		mocha.suite.emit(Mocha.Suite.constants.EVENT_FILE_PRE_REQUIRE, global, file, mocha);
+		await load();
+		mocha.suite.emit(Mocha.Suite.constants.EVENT_FILE_REQUIRE, {}, file, mocha);
+		mocha.suite.emit(Mocha.Suite.constants.EVENT_FILE_POST_REQUIRE, global, file, mocha);
+		if (mocha.suite.total() === before) {
+			throw new Error(`${file} did not register any tests`);
+		}
 	}
 
 	return new Promise((c, e) => {

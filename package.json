@@ -251,7 +251,7 @@
     "lint": "eslint src",
     "fmt": "prettier --write \"{src,media,shared}/**/*.{ts,tsx}\" && npm run lint -- --fix",
     "watch": "node .esbuild.config.js --watch",
-    "test": "tsc --noEmit && node ./src/test/runTest.js"
+    "test": "npm run compile && node ./src/test/runTest.js"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
