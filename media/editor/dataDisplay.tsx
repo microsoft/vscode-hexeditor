@@ -776,7 +776,7 @@ const DataRowContents: React.FC<{
 		}
 
 		return { bytes, chars };
-	}, [memoValue, showDecodedText, isRowWithInsertDataCell]);
+	}, [memoValue, offset, width, decorators, showDecodedText, isRowWithInsertDataCell]);
 
 	return (
 		<>
