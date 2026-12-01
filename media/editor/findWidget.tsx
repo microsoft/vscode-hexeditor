@@ -9,8 +9,8 @@ import RegexIcon from "@vscode/codicons/src/icons/regex.svg";
 import ReplaceAll from "@vscode/codicons/src/icons/replace-all.svg";
 import Replace from "@vscode/codicons/src/icons/replace.svg";
 import SearchStop from "@vscode/codicons/src/icons/search-stop.svg";
+import { useAtom, useAtomValue } from "jotai";
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { useRecoilState, useRecoilValue } from "recoil";
 import { HexDocumentEditOp, HexDocumentReplaceEdit } from "../../shared/hexDocumentModel";
 import {
     LiteralSearchQuery,
@@ -126,14 +126,14 @@ export const FindWidget: React.FC = () => {
 	const [isBinaryMode, setIsBinaryMode] = usePersistedState("find.isBinaryMode", false);
 	const [isRegexp, setIsRegexp] = usePersistedState("find.isRegexp", false);
 	const [isCaseSensitive, setIsCaseSensitive] = usePersistedState("find.isCaseSensitive", false);
-	const [results, setResults] = useRecoilState(select.searchResults);
+	const [results, setResults] = useAtom(select.searchResults);
 	const [selectedResult, setSelectedResult] = useState<number>();
-	const [offset, setOffset] = useRecoilState(select.offset);
-	const dimensions = useRecoilValue(select.dimensions);
-	const columnWidth = useRecoilValue(select.columnWidth);
+	const [offset, setOffset] = useAtom(select.offset);
+	const dimensions = useAtomValue(select.dimensions);
+	const columnWidth = useAtomValue(select.columnWidth);
 	const ctx = useDisplayContext();
 	const textFieldRef = useRef<HTMLInputElement | null>(null);
-	const edits = useRecoilValue(select.edits);
+	const edits = useAtomValue(select.edits);
 	/**
 	 * Length of the "edits" after expected replacements were made. The query
 	 * needs to be re-run if other edits get made and edits.length !== replacedEditLength.

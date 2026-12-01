@@ -1,5 +1,5 @@
+import { useAtomValue } from "jotai";
 import React, { Suspense, useEffect, useMemo, useState } from "react";
-import { useRecoilValue } from "recoil";
 import { dataInspectorLookahead, Endianness } from "../../shared/protocol";
 import { FocusedElement, getDataCellElement, useDisplayContext } from "./dataDisplayContext";
 import _style from "./dataInspector.css";
@@ -83,7 +83,7 @@ const InspectorContents: React.FC<{
 	offset: number;
 	columns: number;
 }> = ({ offset, columns }) => {
-	const defaultEndianness = useRecoilValue(select.editorSettings).defaultEndianness;
+	const defaultEndianness = useAtomValue(select.editorSettings).defaultEndianness;
 	const [endianness, setEndianness] = usePersistedState("endianness", defaultEndianness);
 	const target = useFileBytes(offset, dataInspectorLookahead);
 	const dv = new DataView(target.buffer);

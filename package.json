@@ -317,11 +317,12 @@
     "@vscode/extension-telemetry": "^1.5.2",
     "cockatiel": "^4.0.0",
     "diff": "^9.0.0",
+    "jotai": "^3.0.2",
+    "jotai-family": "^1.1.0",
     "js-base64": "^3.9.7",
     "react": "^18.2.0",
     "react-dom": "^18.2.0",
     "react-popper": "^2.3.0",
-    "recoil": "^0.7.7",
     "vscode-webview-tools": "^0.1.1"
   },
   "prettier": {

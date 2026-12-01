@@ -1,9 +1,9 @@
 // Copyright (c) Microsoft Corporation.
 // Licensed under the MIT license.
 
+import { Provider, useAtom, useAtomValue, useSetAtom } from "jotai";
 import React, { Suspense, useLayoutEffect, useMemo } from "react";
 import { render } from "react-dom";
-import { RecoilRoot, useRecoilState, useRecoilValue, useSetRecoilState } from "recoil";
 import { InspectorLocation } from "../../shared/protocol";
 import { DataHeader } from "./dataDisplay";
 import { DataDisplayContext, DisplayContext } from "./dataDisplayContext";
@@ -22,7 +22,7 @@ import { VsProgressIndicator } from "./vscodeUi";
 const style = throwOnUndefinedAccessInDev(_style);
 
 const Root: React.FC = () => {
-	const setDimensions = useSetRecoilState(select.dimensions);
+	const setDimensions = useSetAtom(select.dimensions);
 	const theme = useTheme();
 
 	useLayoutEffect(() => {
@@ -46,14 +46,14 @@ const Root: React.FC = () => {
 };
 
 const Editor: React.FC = () => {
-	const dimensions = useRecoilValue(select.dimensions);
-	const setEdit = useSetRecoilState(select.edits);
-	const isReadonly = useRecoilValue(select.isReadonly);
-	const inspectorLocation = useRecoilValue(select.dataInspectorLocation);
+	const dimensions = useAtomValue(select.dimensions);
+	const setEdit = useSetAtom(select.edits);
+	const isReadonly = useAtomValue(select.isReadonly);
+	const inspectorLocation = useAtomValue(select.dataInspectorLocation);
 	const ctx = useMemo(() => new DisplayContext(setEdit, isReadonly), []);
 
-	const isLargeFile = useRecoilValue(select.isLargeFile);
-	const [bypassLargeFilePrompt, setBypassLargeFile] = useRecoilState(select.bypassLargeFilePrompt);
+	const isLargeFile = useAtomValue(select.isLargeFile);
+	const [bypassLargeFilePrompt, setBypassLargeFile] = useAtom(select.bypassLargeFilePrompt);
 
 	if (isLargeFile && !bypassLargeFilePrompt) {
 		return (
@@ -85,9 +85,15 @@ const Editor: React.FC = () => {
 	);
 };
 
-render(
-	<RecoilRoot>
-		<Root />
-	</RecoilRoot>,
-	document.body,
+render(<VsProgressIndicator />, document.body);
+
+// Only page data is loaded asynchronously: the initial document state is
+// requested before the first render and seeded into the store.
+select.initializeState().then(() =>
+	render(
+		<Provider store={select.store}>
+			<Root />
+		</Provider>,
+		document.body,
+	),
 );

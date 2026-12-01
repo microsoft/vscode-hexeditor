@@ -1,8 +1,8 @@
 // Copyright (c) Microsoft Corporation.
 // Licensed under the MIT license
 
-import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useRecoilCallback, useRecoilValue, useSetRecoilState } from "recoil";
+import { useAtomValue, useSetAtom, useStore } from "jotai";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { HexDecorator } from "../../shared/decorators";
 import { EditRangeOp, HexDocumentEditOp } from "../../shared/hexDocumentModel";
 import {
@@ -26,7 +26,7 @@ import {
 	useIsUnsaved,
 } from "./dataDisplayContext";
 import { DataInspectorAside } from "./dataInspector";
-import { useGlobalHandler, useLastAsyncRecoilValue } from "./hooks";
+import { useGlobalHandler, useLastAsyncAtomValue } from "./hooks";
 import { getNavigationDelta } from "./keyboardNavigation";
 import { getRowSelectionRange } from "./rowSelection";
 import * as select from "./state";
@@ -143,8 +143,8 @@ const RowAddress: React.FC<{ offset: number; columnWidth: number; fileSize: numb
 };
 
 export const DataHeader: React.FC = () => {
-	const editorSettings = useRecoilValue(select.editorSettings);
-	const inspectorLocation = useRecoilValue(select.dataInspectorLocation);
+	const editorSettings = useAtomValue(select.editorSettings);
+	const inspectorLocation = useAtomValue(select.dataInspectorLocation);
 
 	return (
 		<div className={style.header}>
@@ -191,15 +191,15 @@ const DataInspector: React.FC = () => {
 
 export const DataDisplay: React.FC = () => {
 	const containerRef = useRef<HTMLDivElement | null>(null);
-	const setOffset = useSetRecoilState(select.offset);
-	const setScrollBounds = useSetRecoilState(select.scrollBounds);
-	const columnWidth = useRecoilValue(select.columnWidth);
-	const dimensions = useRecoilValue(select.dimensions);
-	const fileSize = useRecoilValue(select.fileSize);
-	const copyType = useRecoilValue(select.copyType);
-	const allEditTimeline = useRecoilValue(select.allEditTimeline);
-	const unsavedEditIndex = useRecoilValue(select.unsavedEditIndex);
-	const setReadonlyWarning = useSetRecoilState(select.showReadonlyWarningForEl);
+	const setOffset = useSetAtom(select.offset);
+	const setScrollBounds = useSetAtom(select.scrollBounds);
+	const columnWidth = useAtomValue(select.columnWidth);
+	const dimensions = useAtomValue(select.dimensions);
+	const fileSize = useAtomValue(select.fileSize);
+	const copyType = useAtomValue(select.copyType);
+	const allEditTimeline = useAtomValue(select.allEditTimeline);
+	const unsavedEditIndex = useAtomValue(select.unsavedEditIndex);
+	const setReadonlyWarning = useSetAtom(select.showReadonlyWarningForEl);
 	const ctx = useDisplayContext();
 	const [pasting, setPasting] = useState<
 		{ target: HTMLElement; offset: number; data: string } | undefined
@@ -274,24 +274,21 @@ export const DataDisplay: React.FC = () => {
 		document.activeElement === document.body ||
 		!!containerRef.current?.contains(document.activeElement);
 
-	const selectAllBytes = useRecoilCallback(
-		({ snapshot }) =>
-			() => {
-				if (fileSize === undefined) {
-					return false;
-				}
+	const store = useStore();
+	const selectAllBytes = useCallback(() => {
+		if (fileSize === undefined) {
+			return false;
+		}
 
-				ctx.isSelecting = undefined;
-				if (!ctx.focusedElement && fileSize > 0) {
-					// Copying needs a focused byte, so focus the first visible one to avoid scrolling.
-					const firstVisible = snapshot.getLoadable(select.offset).getValue();
-					ctx.focusedElement = new FocusedElement(false, Math.min(firstVisible, fileSize - 1));
-				}
-				ctx.setSelectionRanges(fileSize > 0 ? [new Range(0, fileSize)] : []);
-				return true;
-			},
-		[fileSize],
-	);
+		ctx.isSelecting = undefined;
+		if (!ctx.focusedElement && fileSize > 0) {
+			// Copying needs a focused byte, so focus the first visible one to avoid scrolling.
+			const firstVisible = store.get(select.offset);
+			ctx.focusedElement = new FocusedElement(false, Math.min(firstVisible, fileSize - 1));
+		}
+		ctx.setSelectionRanges(fileSize > 0 ? [new Range(0, fileSize)] : []);
+		return true;
+	}, [fileSize, store]);
 
 	// "Select All" from the keyboard, the Edit menu, or VS Code (which runs
 	// `document.execCommand("selectAll")` in the webview) dispatches `selectstart`
@@ -445,14 +442,14 @@ export const DataDisplay: React.FC = () => {
 };
 
 const DataRows: React.FC = () => {
-	const offset = useRecoilValue(select.offset);
-	const columnWidth = useRecoilValue(select.columnWidth);
-	const showDecodedText = useRecoilValue(select.showDecodedText);
-	const dimensions = useRecoilValue(select.dimensions);
-	const fileSize = useRecoilValue(select.fileSize) ?? Infinity;
+	const offset = useAtomValue(select.offset);
+	const columnWidth = useAtomValue(select.columnWidth);
+	const showDecodedText = useAtomValue(select.showDecodedText);
+	const dimensions = useAtomValue(select.dimensions);
+	const fileSize = useAtomValue(select.fileSize) ?? Infinity;
 
 	const displayedBytes = select.getDisplayedBytes(dimensions, columnWidth);
-	const dataPageSize = useRecoilValue(select.dataPageSize);
+	const dataPageSize = useAtomValue(select.dataPageSize);
 
 	const startPageNo = Math.floor(offset / dataPageSize);
 	const startPageStartsAt = startPageNo * dataPageSize;
@@ -523,11 +520,12 @@ interface IDataPageProps {
 	dimensions: select.IDimensions;
 }
 
+// Page data is read without Suspense so already-loaded data stays on screen
+// while a page reloads, and newly scrolled-to pages render their loading rows
+// directly instead of waiting on React's Suspense reveal throttling.
 const DataPage: React.FC<IDataPageProps> = props => (
 	<div className={style.dataPage} style={{ transform: `translateY(${props.top}px)` }}>
-		<Suspense fallback={<LoadingDataRows {...props} />}>
-			<DataPageContents {...props} />
-		</Suspense>
+		<DataPageContents {...props} />
 	</div>
 );
 
@@ -565,9 +563,11 @@ const LoadingDataRows: React.FC<IDataPageProps> = props => (
 );
 
 const DataPageContents: React.FC<IDataPageProps> = props => {
-	const decorators = useRecoilValue(select.decoratorsPage(props.pageNo));
-	const dataPageSelector = select.editedDataPages(props.pageNo);
-	const [data] = useLastAsyncRecoilValue(dataPageSelector);
+	const decorators = useAtomValue(select.decoratorsPage(props.pageNo));
+	const data = useLastAsyncAtomValue(select.editedDataPages(props.pageNo));
+	if (data === undefined) {
+		return <LoadingDataRows {...props} />;
+	}
 
 	return (
 		<>
@@ -600,8 +600,8 @@ const DataCell: React.FC<
 	const elRef = useRef<HTMLSpanElement | null>(null);
 	const focusedElement = new FocusedElement(isChar, offset);
 	const ctx = useDisplayContext();
-	const setReadonlyWarning = useSetRecoilState(select.showReadonlyWarningForEl);
-	const editMode = useRecoilValue(select.editMode);
+	const setReadonlyWarning = useSetAtom(select.showReadonlyWarningForEl);
+	const editMode = useAtomValue(select.editMode);
 
 	const onMouseEnter = useCallback(() => {
 		ctx.hoveredByte = focusedElement;

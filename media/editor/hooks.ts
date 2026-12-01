@@ -2,6 +2,8 @@
  * Copyright (C) Microsoft Corporation. All rights reserved.
  *--------------------------------------------------------*/
 
+import { useAtomValue, type Atom } from "jotai";
+import { unwrap } from "jotai/utils";
 import React, {
 	DependencyList,
 	useEffect,
@@ -10,7 +12,6 @@ import React, {
 	useRef,
 	useState,
 } from "react";
-import { RecoilValue, useRecoilValue, useRecoilValueLoadable } from "recoil";
 import { ColorMap, observeColors, parseColors } from "vscode-webview-tools";
 import * as select from "./state";
 
@@ -102,28 +103,17 @@ export const useSize = (target: React.RefObject<HTMLElement>): DOMRectReadOnly =
 	return size;
 };
 
-export const useLastAsyncRecoilValue = <T>(value: RecoilValue<T>): [value: T, isStale: boolean] => {
-	const loadable = useRecoilValueLoadable(value);
-	const lastValue = useRef<{ value: T; key: string; isStale: boolean }>();
-	switch (loadable.state) {
-		case "hasValue":
-			lastValue.current = { value: loadable.contents, isStale: false, key: value.key };
-			break;
-		case "loading":
-			if (lastValue.current?.key !== value.key) {
-				throw loadable.contents; // throwing a promise will trigger <Suspense />
-			} else {
-				lastValue.current.isStale = true;
-			}
-			break;
-		case "hasError":
-			throw loadable.contents;
-		default:
-			throw new Error(`Unknown loadable state ${JSON.stringify(loadable)}`);
-	}
+const keepPrevious = <T>(prev?: T) => prev;
 
-	return [lastValue.current.value, lastValue.current.isStale];
-};
+/**
+ * Reads an async atom without suspending. Returns the last resolved value
+ * while a new one loads, and undefined until the first value resolves.
+ *
+ * `unwrap` memoizes per (atom, fallback) pair, so each page atom gets a
+ * single unwrapped atom that remembers its own previous value.
+ */
+export const useLastAsyncAtomValue = <T>(value: Atom<Promise<T>>): T | undefined =>
+	useAtomValue(unwrap(value, keepPrevious<T>));
 
 export const useGlobalHandler = <T = Event>(
 	name: string,
@@ -141,11 +131,9 @@ export const useGlobalHandler = <T = Event>(
  * Hook that returns up to "count" bytes at the offset in the file.
  * @param offset The byte offset in the file
  * @param count The number of bytes to read
- * @param useLastAsync Whether to use stale bytes if new ones are being edited
- * in, as opposed to allowing the component to Suspend.
  */
-export const useFileBytes = (offset: number, count: number, useLastAsync = false) => {
-	const dataPageSize = useRecoilValue(select.dataPageSize);
+export const useFileBytes = (offset: number, count: number) => {
+	const dataPageSize = useAtomValue(select.dataPageSize);
 	if (count > dataPageSize) {
 		throw new Error("Cannot useFileBytes() with a count larger than the page size");
 	}
@@ -158,15 +146,8 @@ export const useFileBytes = (offset: number, count: number, useLastAsync = false
 	const endPageNo = Math.floor((offset + count) / dataPageSize);
 	const endPageStartsAt = endPageNo * dataPageSize;
 
-	const startPageSelector = select.editedDataPages(startPageNo);
-	const endPageSelector = select.editedDataPages(endPageNo);
-
-	const startPage = useLastAsync
-		? useLastAsyncRecoilValue(startPageSelector)[0]
-		: useRecoilValue(startPageSelector);
-	const endPage = useLastAsync
-		? useLastAsyncRecoilValue(endPageSelector)[0]
-		: useRecoilValue(endPageSelector);
+	const startPage = useAtomValue(select.editedDataPages(startPageNo));
+	const endPage = useAtomValue(select.editedDataPages(endPageNo));
 	const target = useMemo(() => new Uint8Array(count), [count]);
 
 	for (let i = 0; i < count; i++) {
