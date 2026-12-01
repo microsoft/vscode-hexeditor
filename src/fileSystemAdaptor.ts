@@ -236,47 +236,50 @@ class NativeFileAccessor implements FileAccessor {
 		// - prevents any torn state if we crash/exit while writing
 		// Renames are very fast and atomic on the same drive, so this should have
 		// minimal impact on performance.
+		const fsp = this.fs.promises;
 
-		const tmpName = `${this.handle.path}.tmp`;
-		const tmp = await this.fs.promises.open(
+		// Replace the file a symlink points to rather than the link itself.
+		const targetPath = await fsp.realpath(this.handle.path).catch(() => this.handle.path);
+		// Unique name + O_EXCL so we never truncate or move a user's own file.
+		const tmpName = `${targetPath}.${Math.random().toString(36).slice(2, 10)}.tmp`;
+		const tmp = await fsp.open(
 			tmpName,
-			this.fs.constants.O_WRONLY | this.fs.constants.O_CREAT | this.fs.constants.O_TRUNC,
+			this.fs.constants.O_WRONLY | this.fs.constants.O_CREAT | this.fs.constants.O_EXCL,
 		);
+
+		let renamed = false;
 		try {
-			let offset = 0;
-			for await (const chunk of stream) {
-				if (cancellation?.isCancellationRequested) {
-					return;
+			try {
+				let offset = 0;
+				for await (const chunk of stream) {
+					if (cancellation?.isCancellationRequested) {
+						return;
+					}
+
+					await tmp.write(chunk, 0, chunk.byteLength, offset);
+					offset += chunk.byteLength;
 				}
 
-				await tmp.write(chunk, 0, chunk.byteLength, offset);
-				offset += chunk.byteLength;
+				// Keep the original permissions, e.g. the executable bit.
+				const original = await fsp.stat(targetPath).catch(() => undefined);
+				if (original) {
+					await tmp.chmod(original.mode);
+				}
+			} finally {
+				await tmp.close();
 			}
+
+			await this.handle.borrow(async () => {
+				await this.handle.close();
+				// Retry the rename a few times since the file might take a moment to show up on disk after operations flush.
+				await retryOnENOENT.execute(() => fsp.rename(tmpName, targetPath));
+			});
+			renamed = true;
 		} finally {
-			await tmp.close();
+			if (!renamed) {
+				await fsp.rm(tmpName, { force: true }).catch(() => undefined);
+			}
 		}
-
-		await this.handle.borrow(async () => {
-			await this.handle.close();
-			// Retry the rename a few times since the file might take a moment to show up on disk after operations flush.
-			await retryOnENOENT.execute(() => this.fs.promises.rename(tmpName, this.handle.path));
-		});
-
-		return this.handle.borrow(async fd => {
-			if (cancellation?.isCancellationRequested) {
-				return;
-			}
-
-			let offset = 0;
-			for await (const chunk of stream) {
-				if (cancellation?.isCancellationRequested) {
-					return;
-				}
-
-				await fd.write(chunk, 0, chunk.byteLength, offset);
-				offset += chunk.byteLength;
-			}
-		});
 	}
 
 	public dispose() {
