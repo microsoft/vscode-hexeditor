@@ -13,7 +13,7 @@ export const ReadonlyWarning: React.FC = () => {
 			return;
 		}
 
-		const timeout = setTimeout(() => setAnchor(null), 3000000);
+		const timeout = setTimeout(() => setAnchor(null), 3000);
 		return () => clearTimeout(timeout);
 	});
 
