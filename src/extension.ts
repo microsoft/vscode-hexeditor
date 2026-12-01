@@ -140,6 +140,11 @@ export async function activate(context: vscode.ExtensionContext) {
 	context.subscriptions.push(
 		HexEditorProvider.register(context, telemetryReporter, dataInspectorProvider, registry),
 	);
+
+	// Lets the integration tests reach the editors opened by the extension.
+	if (context.extensionMode === vscode.ExtensionMode.Test) {
+		return { registry };
+	}
 }
 
 export function deactivate(): void {

@@ -1,0 +1,278 @@
+/*---------------------------------------------------------
+ * Copyright (C) Microsoft Corporation. All rights reserved.
+ *--------------------------------------------------------*/
+
+import { TelemetryReporter } from "@vscode/extension-telemetry";
+import { expect } from "chai";
+import { promises as fs } from "fs";
+import * as vscode from "vscode";
+import { HexDocumentEdit, HexDocumentEditOp } from "../../shared/hexDocumentModel";
+import {
+	FromWebviewMessage,
+	MessageType,
+	PasteMode,
+	ReadRangeResponseMessage,
+	ReadyResponseMessage,
+	SearchProgressMessage,
+	ToWebviewMessage,
+} from "../../shared/protocol";
+import { deserializeEdits, serializeEdits } from "../../shared/serialization";
+import { HexDocument } from "../hexDocument";
+import type { HexEditorRegistry } from "../hexEditorRegistry";
+import { getTempFile } from "./util";
+
+/** Polls until the function returns a value other than undefined or false. */
+const waitFor = async <T>(
+	fn: () => T | undefined | false | Promise<T | undefined | false>,
+	what: string,
+	timeout = 5_000,
+): Promise<T> => {
+	const deadline = Date.now() + timeout;
+	while (true) {
+		const value = await fn();
+		if (value !== undefined && value !== false) {
+			return value;
+		}
+		if (Date.now() > deadline) {
+			throw new Error(`Timed out waiting for ${what}`);
+		}
+		await new Promise(r => setTimeout(r, 20));
+	}
+};
+
+const original = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9];
+
+/**
+ * Tests that open files in the hex editor contributed by the extension, and
+ * talk to it like its webview does.
+ */
+describe("hex editor (integration)", function () {
+	this.timeout(30_000);
+
+	let registry: HexEditorRegistry;
+
+	before(async () => {
+		const extension = vscode.extensions.getExtension("ms-vscode.hexeditor")!;
+		registry = (await extension.activate()).registry;
+	});
+
+	afterEach(async () => {
+		for (let i = 0; i < 10 && vscode.window.tabGroups.all.some(g => g.tabs.length); i++) {
+			await vscode.commands.executeCommand("workbench.action.revertAndCloseActiveEditor");
+		}
+	});
+
+	const open = async (contents = original) => {
+		const uri = await getTempFile(new Uint8Array(contents));
+		await vscode.commands.executeCommand("vscode.openWith", uri, "hexEditor.hexedit");
+		const document: HexDocument = await waitFor(
+			() =>
+				registry.activeDocument?.uri.toString() === uri.toString() && registry.activeDocument,
+			"the hex editor to open",
+		);
+		const [messaging] = registry.getMessaging(document);
+
+		const sent: ToWebviewMessage[] = [];
+		const sendEvent = messaging.sendEvent.bind(messaging);
+		messaging.sendEvent = (msg, transfer) => {
+			sent.push(msg);
+			sendEvent(msg, transfer);
+		};
+
+		return {
+			uri,
+			document,
+			/** Messages sent to the webview */
+			sent,
+			/** Sends a message to the extension as if it came from the webview */
+			send: (msg: FromWebviewMessage) => messaging.messageHandler(msg),
+			edit: (edits: HexDocumentEdit[]) =>
+				messaging.messageHandler({ type: MessageType.MakeEdits, edits: serializeEdits(edits) }),
+			contents: async () => Array.from(await document.readBufferWithEdits(0, 1024)),
+			onDisk: async () => Array.from(await fs.readFile(uri.fsPath)),
+			isDirty: () => !!vscode.window.tabGroups.activeTabGroup.activeTab?.isDirty,
+		};
+	};
+
+	const waitForContents = (editor: Awaited<ReturnType<typeof open>>, expected: number[]) =>
+		waitFor(
+			async () => JSON.stringify(await editor.contents()) === JSON.stringify(expected),
+			`contents to be ${JSON.stringify(expected)}`,
+		);
+
+	it("opens files and serves their data to the webview", async () => {
+		const editor = await open();
+		const ready = (await editor.send({ type: MessageType.ReadyRequest })) as ReadyResponseMessage;
+		expect(ready.fileSize).to.equal(10);
+		expect(ready.isReadonly).to.equal(false);
+		expect(ready.isLargeFile).to.equal(false);
+		expect(ready.unsavedEditIndex).to.equal(0);
+		expect(deserializeEdits(ready.edits)).to.deep.equal([]);
+
+		const range = (await editor.send({
+			type: MessageType.ReadRangeRequest,
+			offset: 4,
+			bytes: 3,
+		})) as ReadRangeResponseMessage;
+		expect(Array.from(new Uint8Array(range.data))).to.deep.equal([4, 5, 6]);
+	});
+
+	it("saves edits to disk", async () => {
+		const editor = await open();
+		await editor.edit([
+			{
+				op: HexDocumentEditOp.Replace,
+				offset: 0,
+				value: new Uint8Array([0xff]),
+				previous: new Uint8Array([0]),
+			},
+			{ op: HexDocumentEditOp.Insert, offset: 10, value: new Uint8Array([10, 11]) },
+		]);
+		await waitFor(editor.isDirty, "the editor to be dirty");
+		expect(await editor.onDisk()).to.deep.equal(original);
+
+		expect((await vscode.workspace.save(editor.uri))?.toString()).to.equal(editor.uri.toString());
+		expect(await editor.onDisk()).to.deep.equal([0xff, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
+		expect(editor.isDirty()).to.equal(false);
+		expect(editor.document.isSynced).to.equal(true);
+		expect(editor.sent).to.deep.include({ type: MessageType.Saved, unsavedEditIndex: 2 });
+	});
+
+	it("undoes and redoes edits", async () => {
+		const editor = await open();
+		await editor.edit([{ op: HexDocumentEditOp.Insert, offset: 0, value: new Uint8Array([42]) }]);
+		await editor.edit([{ op: HexDocumentEditOp.Delete, offset: 5, previous: new Uint8Array([4]) }]);
+		const edited = [42, 0, 1, 2, 3, 5, 6, 7, 8, 9];
+		await waitForContents(editor, edited);
+
+		await vscode.commands.executeCommand("undo");
+		await waitForContents(editor, [42, ...original]);
+		await vscode.commands.executeCommand("undo");
+		await waitForContents(editor, original);
+		await waitFor(() => !editor.isDirty(), "the editor not to be dirty");
+
+		await vscode.commands.executeCommand("redo");
+		await vscode.commands.executeCommand("redo");
+		await waitForContents(editor, edited);
+		await vscode.workspace.save(editor.uri);
+		expect(await editor.onDisk()).to.deep.equal(edited);
+	});
+
+	it("undoes edits that were already saved", async () => {
+		const editor = await open();
+		await editor.edit([
+			{ op: HexDocumentEditOp.Insert, offset: 3, value: new Uint8Array([33, 34]) },
+		]);
+		await vscode.workspace.save(editor.uri);
+		expect(await editor.onDisk()).to.deep.equal([0, 1, 2, 33, 34, 3, 4, 5, 6, 7, 8, 9]);
+
+		await vscode.commands.executeCommand("undo");
+		await waitForContents(editor, original);
+		await waitFor(editor.isDirty, "the editor to be dirty");
+		await vscode.workspace.save(editor.uri);
+		expect(await editor.onDisk()).to.deep.equal(original);
+	});
+
+	it("reverts unsaved edits", async () => {
+		const editor = await open();
+		await editor.edit([{ op: HexDocumentEditOp.Insert, offset: 0, value: new Uint8Array([1]) }]);
+		await waitFor(editor.isDirty, "the editor to be dirty");
+
+		await vscode.commands.executeCommand("workbench.action.files.revert");
+		await waitFor(() => !editor.isDirty(), "the editor not to be dirty");
+		expect(editor.document.edits).to.deep.equal([]);
+		expect(await editor.contents()).to.deep.equal(original);
+		expect(await editor.onDisk()).to.deep.equal(original);
+		expect(editor.sent.map(m => m.type)).to.include(MessageType.ReloadFromDisk);
+	});
+
+	it("pastes in insert and replace mode", async () => {
+		const editor = await open();
+		await editor.send({
+			type: MessageType.DoPaste,
+			mode: PasteMode.Insert,
+			offset: 2,
+			data: new Uint8Array([0xaa, 0xbb]),
+		});
+		expect(await editor.contents()).to.deep.equal([0, 1, 0xaa, 0xbb, 2, 3, 4, 5, 6, 7, 8, 9]);
+
+		await editor.send({
+			type: MessageType.DoPaste,
+			mode: PasteMode.Replace,
+			offset: 10,
+			data: new Uint8Array([0xcc, 0xdd, 0xee]),
+		});
+		expect(await editor.contents()).to.deep.equal([
+			0, 1, 0xaa, 0xbb, 2, 3, 4, 5, 6, 7, 0xcc, 0xdd, 0xee,
+		]);
+
+		await vscode.workspace.save(editor.uri);
+		expect(await editor.onDisk()).to.deep.equal(await editor.contents());
+	});
+
+	it("searches the document with its edits", async () => {
+		const editor = await open([...original, 1, 2]);
+		await editor.edit([{ op: HexDocumentEditOp.Delete, offset: 0, previous: new Uint8Array([0]) }]);
+		await editor.send({
+			type: MessageType.SearchRequest,
+			query: { literal: [new Uint8Array([1, 2])] },
+			cap: undefined,
+			caseSensitive: true,
+		});
+		const done = await waitFor(
+			() =>
+				editor.sent.find(
+					(m): m is SearchProgressMessage =>
+						m.type === MessageType.SearchProgress && m.data.progress === 1,
+				),
+			"the search to finish",
+		);
+		expect(done.data.results.map(r => [r.from, r.to])).to.deep.equal([
+			[0, 2],
+			[9, 11],
+		]);
+	});
+
+	it("switches the edit mode", async () => {
+		const editor = await open();
+		expect(editor.document.editMode).to.equal(HexDocumentEditOp.Insert);
+		await vscode.commands.executeCommand("hexEditor.switchEditMode");
+		expect(editor.document.editMode).to.equal(HexDocumentEditOp.Replace);
+		expect(editor.sent).to.deep.include({
+			type: MessageType.SetEditMode,
+			mode: HexDocumentEditOp.Replace,
+		});
+		await vscode.commands.executeCommand("hexEditor.switchEditMode");
+		expect(editor.document.editMode).to.equal(HexDocumentEditOp.Insert);
+	});
+
+	it("restores unsaved edits from a backup", async () => {
+		const editor = await open();
+		await editor.edit([
+			{
+				op: HexDocumentEditOp.Replace,
+				offset: 1,
+				value: new Uint8Array([7, 7]),
+				previous: new Uint8Array([1, 2]),
+			},
+		]);
+		const destination = await getTempFile();
+		const backup = await editor.document.backup(destination);
+
+		// This is what VS Code does when restoring after a hot exit.
+		const telemetry = { sendTelemetryEvent: () => {} } as unknown as TelemetryReporter;
+		const { document: restored } = await HexDocument.create(
+			editor.uri,
+			{ backupId: backup.id, untitledDocumentData: undefined },
+			telemetry,
+			undefined,
+		);
+		expect(restored.isSynced).to.equal(false);
+		expect(Array.from(await restored.readBufferWithEdits(0, 1024))).to.deep.equal(
+			await editor.contents(),
+		);
+		restored.dispose();
+
+		await backup.delete();
+	});
+});
