@@ -32,6 +32,7 @@ export default class StatusEditMode extends Disposable {
 				this.update(doc.editMode);
 				this.show();
 			} else {
+				this.docChangeListener.value = undefined;
 				this.hide();
 			}
 		};

@@ -27,11 +27,14 @@ export default class StatusHoverAndSelection extends Disposable {
 
 		const trackDocument = (doc: HexDocument | undefined) => {
 			if (doc) {
-				this._register(doc.onDidChangeHoverState(() => this.update(doc)));
-				this._register(doc.onDidChangeSelectionState(() => this.update(doc)));
+				this.docChangeListener.value = vscode.Disposable.from(
+					doc.onDidChangeHoverState(() => this.update(doc)),
+					doc.onDidChangeSelectionState(() => this.update(doc)),
+				);
 				this.update(doc);
 				this.show();
 			} else {
+				this.docChangeListener.value = undefined;
 				this.hide();
 			}
 		};
