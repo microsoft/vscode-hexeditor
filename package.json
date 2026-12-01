@@ -277,7 +277,7 @@
   },
   "dependencies": {
     "@popperjs/core": "^2.11.6",
-    "@vscode/codicons": "0.0.27",
+    "@vscode/codicons": "0.0.45",
     "@vscode/extension-telemetry": "^1.5.1",
     "cockatiel": "^4.0.0",
     "diff": "^9.0.0",
