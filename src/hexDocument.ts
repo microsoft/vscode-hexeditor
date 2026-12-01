@@ -36,7 +36,7 @@ export class HexDocument extends Disposable implements vscode.CustomDocument {
 		const model = new HexDocumentModel({
 			accessor,
 			isFiniteSize: true,
-			supportsLengthChanges: true,
+			supportsLengthChanges: accessor.supportsLengthChanges !== false,
 			edits: backupId
 				? { unsaved: await new Backup(vscode.Uri.parse(backupId)).read(), saved: [] }
 				: undefined,
@@ -108,6 +108,14 @@ export class HexDocument extends Disposable implements vscode.CustomDocument {
 	 */
 	public get isReadonly(): boolean {
 		return this.model.isReadonly;
+	}
+
+	/**
+	 * Gets whether bytes can be inserted or deleted. If not, the document is
+	 * always in replace mode.
+	 */
+	public get supportsLengthChanges(): boolean {
+		return this.model.supportsLengthChanges;
 	}
 
 	/** @inheritdoc */
@@ -215,10 +223,13 @@ export class HexDocument extends Disposable implements vscode.CustomDocument {
 	public readonly onDidChangeEditMode = this._onDidChangeEditMode.event;
 
 	public get editMode() {
-		return this._editMode;
+		return this.supportsLengthChanges ? this._editMode : HexDocumentEditOp.Replace;
 	}
 
 	public set editMode(mode: HexDocumentEditOp.Insert | HexDocumentEditOp.Replace) {
+		if (!this.supportsLengthChanges) {
+			return;
+		}
 		this._editMode = mode;
 		this._onDidChangeEditMode.fire(mode);
 	}
@@ -282,10 +293,14 @@ export class HexDocument extends Disposable implements vscode.CustomDocument {
 
 	/**
 	 * Replaces data into the document. If the data is larger than the document,
-	 * then this results in the necessary additional insertion operation.
+	 * then this results in the necessary additional insertion operation, unless
+	 * the document doesn't support length changes.
 	 */
 	public async replace(offset: number, data: Uint8Array): Promise<HexDocumentEditReference> {
 		const previous = await this.readBufferWithEdits(offset, data.length);
+		if (!this.supportsLengthChanges) {
+			data = data.subarray(0, previous.length);
+		}
 		if (previous.length === data.length) {
 			return this.makeEdits([{ op: HexDocumentEditOp.Replace, offset, value: data, previous }]);
 		} else {

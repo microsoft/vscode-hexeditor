@@ -386,6 +386,8 @@ class UntitledFileAccessor extends SimpleFileAccessor {
  */
 class DebugFileAccessor implements FileAccessor {
 	public readonly supportsIncremetalAccess = true;
+	/** Debug memory has a fixed layout, it can only be overwritten. */
+	public readonly supportsLengthChanges = false;
 	public readonly uri: string;
 
 	/**

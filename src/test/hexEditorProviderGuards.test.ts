@@ -6,17 +6,23 @@ import { expect } from "chai";
 import * as vscode from "vscode";
 import { FileAccessor } from "../../shared/fileAccessor";
 import { HexDocumentEditOp, HexDocumentModel } from "../../shared/hexDocumentModel";
-import { FromWebviewMessage, MessageType, PasteMode } from "../../shared/protocol";
+import {
+	FromWebviewMessage,
+	MessageType,
+	PasteMode,
+	ToWebviewMessage,
+} from "../../shared/protocol";
 import { serializeEdits } from "../../shared/serialization";
 import { HexDocument } from "../hexDocument";
 import { HexEditorProvider } from "../hexEditorProvider";
 
 describe("HexEditorProvider guards", () => {
-	const createDocument = (isReadonly: boolean) => {
+	const createDocument = (isReadonly: boolean, supportsLengthChanges = true) => {
 		const contents = new Uint8Array([1, 2, 3, 4]);
 		const accessor: FileAccessor = {
 			uri: "file:///test.bin",
 			isReadonly,
+			supportsLengthChanges,
 			pageSize: 1024,
 			watch: () => new vscode.Disposable(() => undefined),
 			getSize: async () => contents.length,
@@ -30,7 +36,7 @@ describe("HexEditorProvider guards", () => {
 			dispose: () => undefined,
 		};
 		return new HexDocument(
-			new HexDocumentModel({ accessor, isFiniteSize: true, supportsLengthChanges: true }),
+			new HexDocumentModel({ accessor, isFiniteSize: true, supportsLengthChanges }),
 			false,
 			0,
 		);
@@ -40,9 +46,11 @@ describe("HexEditorProvider guards", () => {
 		const provider = new HexEditorProvider({} as any, {} as any, {} as any, {} as any);
 		const changes: unknown[] = [];
 		provider.onDidChangeCustomDocument(e => changes.push(e));
+		const sent: ToWebviewMessage[] = [];
+		const messaging = { sendEvent: (m: ToWebviewMessage) => sent.push(m) };
 		const send = (document: HexDocument, message: FromWebviewMessage) =>
-			(provider as any).onMessage({ sendEvent: () => undefined }, document, message);
-		return { provider, changes, send };
+			(provider as any).onMessage(messaging, document, message);
+		return { provider, changes, send, sent };
 	};
 
 	const editMessages: FromWebviewMessage[] = [
@@ -76,6 +84,56 @@ describe("HexEditorProvider guards", () => {
 
 		expect(document.edits).to.have.lengthOf(3);
 		expect(changes).to.have.lengthOf(3);
+	});
+
+	describe("documents that can't change length", () => {
+		it("stay in replace mode", () => {
+			const document = createDocument(false, false);
+			const modes: unknown[] = [];
+			document.onDidChangeEditMode(m => modes.push(m));
+			expect(document.editMode).to.equal(HexDocumentEditOp.Replace);
+			document.editMode = HexDocumentEditOp.Insert;
+			expect(document.editMode).to.equal(HexDocumentEditOp.Replace);
+			expect(modes).to.deep.equal([]);
+		});
+
+		it("ignore inserts and deletes, undoing them in the webview", async () => {
+			const document = createDocument(false, false);
+			const { changes, send, sent } = createProvider();
+			for (const message of editMessages) {
+				await send(document, message);
+			}
+
+			expect(document.edits).to.have.lengthOf(0);
+			expect(changes).to.have.lengthOf(0);
+			expect(sent).to.deep.equal([{ type: MessageType.SetEdits, edits: serializeEdits([]) }]);
+		});
+
+		it("apply replacements, without growing the document when pasting", async () => {
+			const document = createDocument(false, false);
+			const { changes, send } = createProvider();
+			await send(document, {
+				type: MessageType.MakeEdits,
+				edits: serializeEdits([
+					{
+						op: HexDocumentEditOp.Replace,
+						offset: 0,
+						value: new Uint8Array([9]),
+						previous: new Uint8Array([1]),
+					},
+				]),
+			});
+			await send(document, {
+				type: MessageType.DoPaste,
+				offset: 2,
+				data: new Uint8Array([7, 8, 9]),
+				mode: PasteMode.Replace,
+			});
+
+			expect(changes).to.have.lengthOf(2);
+			expect(Array.from(await document.readBufferWithEdits(0, 10))).to.deep.equal([9, 2, 7, 8]);
+			expect(document.edits.every(e => e.op === HexDocumentEditOp.Replace)).to.equal(true);
+		});
 	});
 
 	it("only persists editor settings that changed", async () => {

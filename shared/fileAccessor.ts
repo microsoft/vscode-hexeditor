@@ -23,6 +23,11 @@ export interface FileAccessor {
 	readonly isReadonly?: boolean;
 
 	/**
+	 * Whether bytes can be inserted into or deleted from the file. Defaults to true.
+	 */
+	readonly supportsLengthChanges?: boolean;
+
+	/**
 	 * Preferred page size of the accessor.
 	 */
 	readonly pageSize: number;

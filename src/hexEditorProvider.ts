@@ -47,6 +47,14 @@ const isEditMessage = (message: FromWebviewMessage) =>
 	message.type === MessageType.DoPaste ||
 	message.type === MessageType.RequestDeletes;
 
+const changesLength = (edit: HexDocumentEdit) =>
+	edit.op !== HexDocumentEditOp.Replace || edit.value.length !== edit.previous.length;
+
+const showLengthChangesUnsupported = () =>
+	vscode.window.showWarningMessage(
+		vscode.l10n.t("Bytes can't be inserted or deleted in this document."),
+	);
+
 export class HexEditorProvider implements vscode.CustomEditorProvider<HexDocument> {
 	public static register(
 		context: vscode.ExtensionContext,
@@ -391,10 +399,25 @@ export class HexEditorProvider implements vscode.CustomEditorProvider<HexDocumen
 			case MessageType.ReadRangeRequest:
 				const data = await document.readBuffer(message.offset, message.bytes);
 				return { type: MessageType.ReadRangeResponse, data: getCorrectArrayBuffer(data) };
-			case MessageType.MakeEdits:
-				this.publishEdit(messaging, document, document.makeEdits(deserializeEdits(message.edits)));
+			case MessageType.MakeEdits: {
+				const edits = deserializeEdits(message.edits);
+				if (!document.supportsLengthChanges && edits.some(changesLength)) {
+					showLengthChangesUnsupported();
+					// The webview applies its edits before sending them, so undo them there.
+					messaging.sendEvent({
+						type: MessageType.SetEdits,
+						edits: serializeEdits(document.edits),
+					});
+					return;
+				}
+				this.publishEdit(messaging, document, document.makeEdits(edits));
 				return;
+			}
 			case MessageType.DoPaste:
+				if (message.mode === PasteMode.Insert && !document.supportsLengthChanges) {
+					showLengthChangesUnsupported();
+					return;
+				}
 				this.publishEdit(
 					messaging,
 					document,
@@ -419,6 +442,10 @@ export class HexEditorProvider implements vscode.CustomEditorProvider<HexDocumen
 				return;
 			}
 			case MessageType.RequestDeletes: {
+				if (!document.supportsLengthChanges) {
+					showLengthChangesUnsupported();
+					return;
+				}
 				// Edits apply one after another, so delete the last range first to
 				// keep the offsets of the earlier ranges valid.
 				const deletes = [...message.deletes].sort((a, b) => b.start - a.start);
