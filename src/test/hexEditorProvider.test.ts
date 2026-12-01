@@ -87,4 +87,26 @@ describe("HexEditorProvider", () => {
 		expect(sent).to.have.lengthOf(1);
 		expect(sent[0].data?.byteLength).to.be.at.least(widestType);
 	});
+
+	it("tells the webview it saved when saving as the document's own file", async () => {
+		const sent: unknown[] = [];
+		const registry = { getMessaging: () => [{ sendEvent: (m: unknown) => sent.push(m) }] };
+		const provider = new HexEditorProvider({} as any, {} as any, {} as any, registry as any);
+		const model = new HexDocumentModel({
+			accessor: await getTestFileAccessor(new Uint8Array(4)),
+			isFiniteSize: true,
+			supportsLengthChanges: true,
+		});
+		const document = new HexDocument(model, false, 0);
+		document.insert(0, new Uint8Array([1]));
+
+		await provider.saveCustomDocumentAs(
+			document,
+			document.uri,
+			new vscode.CancellationTokenSource().token,
+		);
+		document.dispose();
+
+		expect(sent).to.deep.equal([{ type: MessageType.Saved, unsavedEditIndex: 1 }]);
+	});
 });

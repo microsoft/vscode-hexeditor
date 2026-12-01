@@ -88,7 +88,7 @@ export class HexDocument extends Disposable implements vscode.CustomDocument {
 	public readonly searchProvider = new SearchProvider();
 
 	constructor(
-		private model: HexDocumentModel,
+		private readonly model: HexDocumentModel,
 		public readonly isLargeFile: boolean,
 		public readonly baseAddress: number,
 		private diffModel?: HexDiffModel,
@@ -338,6 +338,8 @@ export class HexDocument extends Disposable implements vscode.CustomDocument {
 
 	/**
 	 * Called by VS Code when the user saves the document to a new location.
+	 * VS Code then opens the target in a new editor, so this document keeps
+	 * representing its own file.
 	 */
 	public async saveAs(
 		targetResource: vscode.Uri,
@@ -350,17 +352,16 @@ export class HexDocument extends Disposable implements vscode.CustomDocument {
 			// todo: we could prompt for the number of bytes to save?
 			throw new Error("Cannot save a document without a finite size");
 		}
+		if (targetResource.toString() === this.uri.toString()) {
+			return this.save(cancellation);
+		}
 
-		const newFile = await accessFile(targetResource);
-		this.lastSave = Date.now();
-		await newFile.writeStream(this.model.readWithUnsavedEdits());
-		this.lastSave = Date.now();
-		this.model.dispose();
-		this.model = new HexDocumentModel({
-			accessor: newFile,
-			isFiniteSize: true,
-			supportsLengthChanges: true,
-		});
+		const target = await accessFile(targetResource);
+		try {
+			await target.writeStream(this.model.readWithUnsavedEdits(), cancellation);
+		} finally {
+			target.dispose();
+		}
 	}
 
 	/**

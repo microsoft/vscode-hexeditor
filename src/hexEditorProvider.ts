@@ -225,6 +225,10 @@ export class HexEditorProvider implements vscode.CustomEditorProvider<HexDocumen
 		destination: vscode.Uri,
 		cancellation: vscode.CancellationToken,
 	): Thenable<void> {
+		// VS Code keeps the editor when saving as its own file, so it must hear about the save.
+		if (destination.toString() === document.uri.toString()) {
+			return this.saveCustomDocument(document, cancellation);
+		}
 		return document.saveAs(destination, cancellation);
 	}
 

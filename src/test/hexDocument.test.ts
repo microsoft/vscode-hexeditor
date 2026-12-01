@@ -159,20 +159,31 @@ describe("HexDocument", () => {
 		await backup.delete(); // deleting twice is fine
 	});
 
-	it("saves as a new file and continues editing that file", async () => {
+	it("saves as a new file without changing the document", async () => {
 		const file = await getTempFile(original);
 		const target = await getTempFile();
 		const doc = await open(file);
 		doc.insert(10, new Uint8Array([10, 11]));
 
 		await doc.saveAs(target);
-		expect(Array.from(await fs.readFile(target.fsPath))).to.deep.equal([
-			0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11,
-		]);
+		const edited = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
+		expect(Array.from(await fs.readFile(target.fsPath))).to.deep.equal(edited);
 		expect(Array.from(await fs.readFile(file.fsPath))).to.deep.equal(Array.from(original));
-		expect(doc.uri.toString()).to.equal(target.toString());
+
+		// VS Code opens the target in a new editor; this document is still for its own file.
+		expect(doc.uri.toString()).to.equal(file.toString());
+		expect(await doc.size()).to.equal(10);
+		expect(await readAllWithEdits(doc)).to.deep.equal(edited);
+	});
+
+	it("saves as the same file", async () => {
+		const file = await getTempFile(original);
+		const doc = await open(file);
+		doc.insert(0, new Uint8Array([42]));
+
+		await doc.saveAs(file);
+		expect(Array.from(await fs.readFile(file.fsPath))).to.deep.equal([42, ...original]);
 		expect(doc.isSynced).to.equal(true);
-		expect(await doc.size()).to.equal(12);
 	});
 
 	it("doesn't save as when cancelled", async () => {
