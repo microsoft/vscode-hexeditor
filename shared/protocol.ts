@@ -284,6 +284,8 @@ export interface CopyMessage {
 export interface RequestDeletesMessage {
 	type: MessageType.RequestDeletes;
 	deletes: { start: number; end: number }[];
+	/** If set, the deleted bytes are first copied to the clipboard in this format (cut). */
+	copyFormat?: CopyFormat;
 }
 
 export type FromWebviewMessage =

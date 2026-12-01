@@ -18,6 +18,7 @@ import _style from "./dataDisplay.css";
 import {
 	dataCellCls,
 	FocusedElement,
+	getDataCellElement,
 	useDisplayContext,
 	useIsFocused,
 	useIsHovered,
@@ -125,6 +126,7 @@ export const DataDisplay: React.FC = () => {
 	const allEditTimeline = useRecoilValue(select.allEditTimeline);
 	const unsavedEditIndex = useRecoilValue(select.unsavedEditIndex);
 	const ctx = useDisplayContext();
+	const setReadonlyWarning = useSetRecoilState(select.showReadonlyWarningForEl);
 	const [pasting, setPasting] = useState<
 		{ target: HTMLElement; offset: number; data: string } | undefined
 	>();
@@ -348,6 +350,36 @@ export const DataDisplay: React.FC = () => {
 			});
 		}
 	});
+
+	useGlobalHandler<ClipboardEvent>(
+		"cut",
+		evt => {
+			const focused = ctx.focusedElement;
+			if (!focused || !isDataFocused()) {
+				return;
+			}
+
+			evt.preventDefault();
+			if (ctx.isReadonly) {
+				setReadonlyWarning(getDataCellElement(focused) as HTMLElement | null);
+				return;
+			}
+
+			const deletes = ctx.getSelectionRanges().map(r => ({ start: r.start, end: r.end }));
+			if (!deletes.length) {
+				return;
+			}
+
+			select.messageHandler
+				.sendRequest<DeleteAcceptedMessage>({
+					type: MessageType.RequestDeletes,
+					deletes,
+					copyFormat: focused.char ? CopyFormat.Utf8 : copyType,
+				})
+				.then(() => ctx.setSelectionRanges([]));
+		},
+		[copyType],
+	);
 
 	const clearPasting = useCallback(() => setPasting(undefined), []);
 

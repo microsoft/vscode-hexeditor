@@ -406,6 +406,16 @@ export class HexEditorProvider implements vscode.CustomEditorProvider<HexDocumen
 				const bytes = await Promise.all(
 					deletes.map(d => document.readBufferWithEdits(d.start, d.end - d.start)),
 				);
+				if (message.copyFormat !== undefined) {
+					const inOrder = bytes
+						.map((data, i) => ({ data, start: deletes[i].start }))
+						.sort((a, b) => a.start - b.start)
+						.map(d => d.data);
+					copyAsFormats[message.copyFormat](
+						flattenBuffers(inOrder),
+						getBaseName(document.uri.path),
+					);
+				}
 				const edits = bytes.map(
 					(e, i): HexDocumentEdit => ({
 						op: HexDocumentEditOp.Delete,
