@@ -248,4 +248,16 @@ Lorem ad ullamco ad deserunt voluptate ullamco et in commodo et exercitation dui
 		).to.deep.equal([{ from: 1, to: 5, previous: [0x62, 0xe9, 0x80, 0x63] }]);
 	});
 
+	it("only folds ASCII letters in case insensitive literal search", async () => {
+		// 0xDF ("ß" in latin1) upper-cases to "SS"; 0xE3/0xC3 are distinct UTF-8 lead bytes
+		const doc = await makeBinaryDocument([0x73, 0xdf, 0x53, 0xe3, 0xc3, 0xff]);
+		const search = (needle: number[]) =>
+			collectResults(
+				new LiteralSearchRequest(doc, { literal: [new Uint8Array(needle)] }, false, undefined),
+			);
+
+		expect((await search([0x73])).map(r => r.from)).to.deep.equal([0, 2]);
+		expect((await search([0xc3])).map(r => r.from)).to.deep.equal([4]);
+		expect((await search([0xff])).map(r => r.from)).to.deep.equal([5]);
+	});
 });
