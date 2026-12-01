@@ -97,6 +97,19 @@
             "type": "boolean",
             "default": false,
             "description": "%hexeditor.showOpenFileButton%"
+          },
+          "hexeditor.defaultEditMode": {
+            "type": "string",
+            "enum": [
+              "insert",
+              "replace"
+            ],
+            "enumDescriptions": [
+              "%hexeditor.defaultEditMode.insert%",
+              "%hexeditor.defaultEditMode.replace%"
+            ],
+            "default": "insert",
+            "description": "%hexeditor.defaultEditMode%"
           }
         }
       }

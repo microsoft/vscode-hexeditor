@@ -65,7 +65,15 @@ export class HexDocument extends Disposable implements vscode.CustomDocument {
 				? await diffModelBuilder.setModel(queries.side, model).build()
 				: undefined;
 
-		return { document: new HexDocument(model, isLargeFile, baseAddress, diffModel), accessor };
+		const document = new HexDocument(model, isLargeFile, baseAddress, diffModel);
+		document._editMode = HexDocument.getDefaultEditMode();
+		return { document, accessor };
+	}
+
+	/** Reads the edit mode new documents should start in from the user's settings. */
+	private static getDefaultEditMode(): HexDocumentEditOp.Insert | HexDocumentEditOp.Replace {
+		const mode = vscode.workspace.getConfiguration("hexeditor").get<string>("defaultEditMode");
+		return mode === "replace" ? HexDocumentEditOp.Replace : HexDocumentEditOp.Insert;
 	}
 
 	// Last save time
