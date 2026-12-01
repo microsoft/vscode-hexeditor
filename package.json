@@ -116,7 +116,10 @@
     ],
     "configurationDefaults": {
       "workbench.editorAssociations": {
-        "{hexdiff}:/**/*.*": "hexEditor.hexedit"
+        "{hexdiff}:/**/*": "hexEditor.hexedit"
+      },
+      "workbench.diffEditorAssociations": {
+        "{hexdiff}:/**/*": "hexEditor.hexedit"
       }
     },
     "customEditors": [

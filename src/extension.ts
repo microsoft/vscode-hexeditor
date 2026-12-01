@@ -119,15 +119,16 @@ export async function activate(context: vscode.ExtensionContext) {
 
 	const compareSelectedCommand = vscode.commands.registerCommand(
 		"hexEditor.compareSelected",
-		async (...args) => {
-			if (args.length !== 2 && !(args[1] instanceof Array)) {
+		async (_clicked: unknown, selected: unknown) => {
+			// The explorer passes the clicked file and then every selected file.
+			if (!Array.isArray(selected) || selected.length !== 2) {
 				return;
 			}
-			const [leftFile, rightFile] = args[1];
+			const [leftFile, rightFile] = selected;
 			if (!(leftFile instanceof vscode.Uri && rightFile instanceof vscode.Uri)) {
 				return;
 			}
-			openCompareSelected(leftFile, rightFile);
+			await openCompareSelected(leftFile, rightFile);
 		},
 	);
 
