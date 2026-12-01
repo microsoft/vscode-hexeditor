@@ -379,6 +379,11 @@ export const unsavedEditIndex = atom({
 			registerHandler(MessageType.Saved, msg => {
 				fx.setSelf(msg.unsavedEditIndex);
 			});
+			// Reverting discards every edit on the host, so nothing is "saved" anymore.
+			// Keeping the old index would hide the next edits from the unsaved timeline.
+			registerHandler(MessageType.ReloadFromDisk, () => {
+				fx.setSelf(0);
+			});
 		},
 	],
 });
