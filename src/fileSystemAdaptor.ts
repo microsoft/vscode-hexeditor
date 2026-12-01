@@ -43,7 +43,11 @@ export const accessFile = async (
 
 			if (fileStats.isFile()) {
 				// Diff is readonly since the diff is only computed at the beginning once
-				return new NativeFileAccessor(uri, uri.scheme === "hexdiff" ? true : isReadonly, fs);
+				return new NativeFileAccessor(
+					uri,
+					uri.scheme === "hexdiff" || isReadonly || !(await canOpenForWriting(fs, uri.fsPath)),
+					fs,
+				);
 			}
 		} catch {
 			// probably not node.js, or file does not exist
@@ -51,6 +55,22 @@ export const accessFile = async (
 	}
 
 	return new SimpleFileAccessor(uri);
+};
+
+/**
+ * Permission bits don't account for ACLs, network shares, read-only mounts,
+ * or file flags, so check that the file can actually be opened for writing
+ * rather than failing to open it at all later (#440).
+ */
+const canOpenForWriting = async (_fs: typeof fs, path: string): Promise<boolean> => {
+	try {
+		const handle = await _fs.promises.open(path, _fs.constants.O_RDWR);
+		await handle.close();
+		return true;
+	} catch (e) {
+		const code = (e as NodeJS.ErrnoException).code;
+		return code !== "EACCES" && code !== "EPERM" && code !== "EROFS";
+	}
 };
 
 class FileHandleContainer {

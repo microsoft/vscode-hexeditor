@@ -3,12 +3,14 @@
  *--------------------------------------------------------*/
 
 import { expect } from "chai";
+import { execFileSync } from "child_process";
 import { promises as fs } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
 import * as vscode from "vscode";
 import { HexDocumentEditOp, HexDocumentModel } from "../../shared/hexDocumentModel";
 import { accessFile } from "../fileSystemAdaptor";
+import { getTempFile } from "./util";
 
 /** Minimal in-memory provider, used to exercise accessors for non-`file` schemes. */
 class MemoryFileSystemProvider implements vscode.FileSystemProvider {
@@ -69,6 +71,26 @@ const readAll = async (it: AsyncIterable<Uint8Array>) => {
 };
 
 describe("fileSystemAdaptor", () => {
+	describe("native files", () => {
+		it("opens files that can't be written despite their permission bits as readonly (#440)", async function () {
+			if (process.platform !== "darwin") {
+				// Uses the macOS immutable flag to deny writes regardless of permission bits
+				this.skip();
+			}
+
+			const uri = await getTempFile(new Uint8Array([1, 2, 3]));
+			execFileSync("chflags", ["uchg", uri.fsPath]);
+			try {
+				const accessor = await accessFile(uri);
+				expect(accessor.isReadonly).to.equal(true);
+				expect(await accessor.getSize()).to.equal(3);
+				accessor.dispose();
+			} finally {
+				execFileSync("chflags", ["nouchg", uri.fsPath]);
+			}
+		});
+	});
+
 	describe("non-file schemes", () => {
 		const scheme = "hexeditor-test-memfs";
 		const provider = new MemoryFileSystemProvider();
