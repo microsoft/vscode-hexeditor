@@ -424,14 +424,25 @@ class DebugFileAccessor implements FileAccessor {
 	}
 }
 
+/** Escapes glob syntax in a file name so that a glob pattern matches it literally. */
+const escapeGlobFileName = (name: string) => name.replace(/[[\]{}*?]/g, "[$&]");
+
 const watchWorkspaceFile = (
 	uri: string,
 	onDidChange: () => void,
 	onDidDelete: () => void,
 ): vscode.Disposable => {
-	const base = uri.split("/");
-	const fileName = base.pop()!;
-	const pattern = new vscode.RelativePattern(vscode.Uri.parse(base.join("/")), fileName);
+	// Use the decoded path rather than splitting the encoded URI string, which
+	// would leave escapes like %20 and any query in the file name (#582)
+	const resource = vscode.Uri.parse(uri);
+	const slash = resource.path.lastIndexOf("/");
+	const base = resource.with({
+		path: resource.path.slice(0, slash) || "/",
+		query: "",
+		fragment: "",
+	});
+	const fileName = escapeGlobFileName(resource.path.slice(slash + 1));
+	const pattern = new vscode.RelativePattern(base, fileName);
 
 	const watcher = vscode.workspace.createFileSystemWatcher(pattern);
 	const l1 = watcher.onDidChange(onDidChange);

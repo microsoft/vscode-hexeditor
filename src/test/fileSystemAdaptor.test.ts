@@ -3,6 +3,9 @@
  *--------------------------------------------------------*/
 
 import { expect } from "chai";
+import { promises as fs } from "fs";
+import { tmpdir } from "os";
+import { join } from "path";
 import * as vscode from "vscode";
 import { HexDocumentEditOp, HexDocumentModel } from "../../shared/hexDocumentModel";
 import { accessFile } from "../fileSystemAdaptor";
@@ -104,6 +107,54 @@ describe("fileSystemAdaptor", () => {
 			expect(await model.size()).to.equal(expected.length);
 
 			model.dispose();
+		});
+	});
+
+	describe("watch", () => {
+		let dir: string;
+
+		before(async () => {
+			dir = await fs.mkdtemp(join(tmpdir(), "vscode-hexeditor-watch-"));
+		});
+
+		after(async () => {
+			await fs.rm(dir, { recursive: true, force: true });
+		});
+
+		/** Resolves to whether a change event is seen for the file within the timeout. */
+		const seesChange = async (name: string, timeout = 5000) => {
+			const file = join(dir, name);
+			await fs.writeFile(file, "a");
+			const accessor = await accessFile(vscode.Uri.file(file));
+			let changed = false;
+			const watcher = accessor.watch(
+				() => (changed = true),
+				() => {},
+			);
+
+			try {
+				// Watchers start asynchronously, so keep touching the file until an event arrives.
+				for (let elapsed = 0; elapsed < timeout && !changed; elapsed += 250) {
+					await fs.writeFile(file, String(elapsed));
+					await new Promise(r => setTimeout(r, 250));
+				}
+				return changed;
+			} finally {
+				watcher.dispose();
+				accessor.dispose();
+			}
+		};
+
+		it("notices changes to files with special characters in their name (#582)", async function () {
+			this.timeout(30_000);
+			const names = ["plain.bin", "with space.bin", "glob[1].bin", "glob{a,b}.bin"];
+			const missed: string[] = [];
+			for (const name of names) {
+				if (!(await seesChange(name))) {
+					missed.push(name);
+				}
+			}
+			expect(missed).to.deep.equal([]);
 		});
 	});
 });
