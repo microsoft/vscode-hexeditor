@@ -378,14 +378,17 @@ export class HexEditorProvider implements vscode.CustomEditorProvider<HexDocumen
 				return;
 			}
 			case MessageType.RequestDeletes: {
+				// Edits apply one after another, so delete the last range first to
+				// keep the offsets of the earlier ranges valid.
+				const deletes = [...message.deletes].sort((a, b) => b.start - a.start);
 				const bytes = await Promise.all(
-					message.deletes.map(d => document.readBufferWithEdits(d.start, d.end - d.start)),
+					deletes.map(d => document.readBufferWithEdits(d.start, d.end - d.start)),
 				);
 				const edits = bytes.map(
 					(e, i): HexDocumentEdit => ({
 						op: HexDocumentEditOp.Delete,
 						previous: e,
-						offset: message.deletes[i].start,
+						offset: deletes[i].start,
 					}),
 				);
 				messaging.sendEvent({

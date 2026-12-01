@@ -14,6 +14,7 @@ import {
 	ReadRangeResponseMessage,
 	ReadyResponseMessage,
 	SearchProgressMessage,
+	SetEditsMessage,
 	ToWebviewMessage,
 } from "../../shared/protocol";
 import { deserializeEdits, serializeEdits } from "../../shared/serialization";
@@ -208,6 +209,31 @@ describe("hex editor (integration)", function () {
 
 		await vscode.workspace.save(editor.uri);
 		expect(await editor.onDisk()).to.deep.equal(await editor.contents());
+	});
+
+	it("deletes every range of a multi-range selection", async () => {
+		const editor = await open();
+		const reply = await editor.send({
+			type: MessageType.RequestDeletes,
+			deletes: [
+				{ start: 2, end: 3 },
+				{ start: 5, end: 7 },
+			],
+		});
+		expect(reply).to.deep.equal({ type: MessageType.DeleteAccepted });
+		const deleted = [0, 1, 3, 4, 7, 8, 9];
+		expect(await editor.contents()).to.deep.equal(deleted);
+
+		// the webview is sent the same edits
+		const sentEdits = editor.sent.find(
+			(m): m is SetEditsMessage => m.type === MessageType.SetEdits && !!m.appendOnly,
+		);
+		expect(sentEdits && deserializeEdits(sentEdits.edits)).to.deep.equal(editor.document.edits);
+
+		await vscode.workspace.save(editor.uri);
+		expect(await editor.onDisk()).to.deep.equal(deleted);
+		await vscode.commands.executeCommand("undo");
+		await waitForContents(editor, original);
 	});
 
 	it("searches the document with its edits", async () => {
