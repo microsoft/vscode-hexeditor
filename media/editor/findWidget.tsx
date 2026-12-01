@@ -162,7 +162,7 @@ export const FindWidget: React.FC = () => {
 	);
 
 	const stopSearch = useCallback(
-		() => select.messageHandler.sendRequest({ type: MessageType.CancelSearch }),
+		() => select.messageHandler.sendEvent({ type: MessageType.CancelSearch }),
 		[],
 	);
 
@@ -193,7 +193,7 @@ export const FindWidget: React.FC = () => {
 		const timeout = setTimeout(() => {
 			started = true;
 			setResults({ progress: 0, results: [] });
-			select.messageHandler.sendRequest({
+			select.messageHandler.sendEvent({
 				type: MessageType.SearchRequest,
 				cap: isUncapped ? undefined : defaultResultCap,
 				query: queryOrError,
@@ -203,7 +203,7 @@ export const FindWidget: React.FC = () => {
 
 		return () => {
 			if (started) {
-				select.messageHandler.sendRequest({ type: MessageType.CancelSearch });
+				select.messageHandler.sendEvent({ type: MessageType.CancelSearch });
 			} else {
 				clearTimeout(timeout);
 			}
