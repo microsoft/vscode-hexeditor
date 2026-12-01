@@ -44,6 +44,15 @@ const waitFor = async <T>(
 const original = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9];
 
 /**
+ * Runs VS Code's undo or redo. These go to whatever has focus (such as the
+ * chat input) before the active custom editor, so focus the editor first.
+ */
+const undoRedo = async (command: "undo" | "redo") => {
+	await vscode.commands.executeCommand("workbench.action.focusActiveEditorGroup");
+	await vscode.commands.executeCommand(command);
+};
+
+/**
  * Tests that open files in the hex editor contributed by the extension, and
  * talk to it like its webview does.
  */
@@ -146,14 +155,14 @@ describe("hex editor (integration)", function () {
 		const edited = [42, 0, 1, 2, 3, 5, 6, 7, 8, 9];
 		await waitForContents(editor, edited);
 
-		await vscode.commands.executeCommand("undo");
+		await undoRedo("undo");
 		await waitForContents(editor, [42, ...original]);
-		await vscode.commands.executeCommand("undo");
+		await undoRedo("undo");
 		await waitForContents(editor, original);
 		await waitFor(() => !editor.isDirty(), "the editor not to be dirty");
 
-		await vscode.commands.executeCommand("redo");
-		await vscode.commands.executeCommand("redo");
+		await undoRedo("redo");
+		await undoRedo("redo");
 		await waitForContents(editor, edited);
 		await vscode.workspace.save(editor.uri);
 		expect(await editor.onDisk()).to.deep.equal(edited);
@@ -167,7 +176,7 @@ describe("hex editor (integration)", function () {
 		await vscode.workspace.save(editor.uri);
 		expect(await editor.onDisk()).to.deep.equal([0, 1, 2, 33, 34, 3, 4, 5, 6, 7, 8, 9]);
 
-		await vscode.commands.executeCommand("undo");
+		await undoRedo("undo");
 		await waitForContents(editor, original);
 		await waitFor(editor.isDirty, "the editor to be dirty");
 		await vscode.workspace.save(editor.uri);
@@ -232,7 +241,7 @@ describe("hex editor (integration)", function () {
 
 		await vscode.workspace.save(editor.uri);
 		expect(await editor.onDisk()).to.deep.equal(deleted);
-		await vscode.commands.executeCommand("undo");
+		await undoRedo("undo");
 		await waitForContents(editor, original);
 	});
 
