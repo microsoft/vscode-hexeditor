@@ -104,6 +104,18 @@ describe("accessFile", () => {
 			accessor.dispose();
 		});
 
+		it("closes its file handle when disposed", async () => {
+			const accessor = await accessFile(await getTempFile(original));
+			expect(await read(accessor, 0, 1)).to.deep.equal([0]);
+
+			// the accessor keeps the handle open for a while after reading
+			const handle: { fd: number } = (accessor as any).handle.handle;
+			expect(handle.fd).to.be.greaterThan(-1);
+			accessor.dispose();
+			await new Promise(r => setTimeout(r, 10));
+			expect(handle.fd).to.equal(-1);
+		});
+
 		it("detects read-only files", async () => {
 			const file = await getTempFile(original);
 			await fs.chmod(file.fsPath, 0o444);

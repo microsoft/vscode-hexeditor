@@ -92,6 +92,9 @@ class FileHandleContainer {
 
 	public dispose() {
 		this.disposed = true;
+		this.handle?.close().catch(() => {
+			// ignored, the handle is no longer used
+		});
 		this.handle = undefined;
 		if (this.disposeTimeout) {
 			clearTimeout(this.disposeTimeout);
