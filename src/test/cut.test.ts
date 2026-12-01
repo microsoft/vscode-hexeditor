@@ -65,6 +65,22 @@ describe("HexEditorProvider cut and delete", () => {
 			expect([...(await document.readBufferWithEdits(0, 8))]).to.deep.equal([0, 4, 5, 6, 7]);
 		});
 
+		it("cuts a multi-range selection in file order", async () => {
+			const document = await makeDocument([0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
+
+			await sendMessage(document, {
+				type: MessageType.RequestDeletes,
+				deletes: [
+					{ start: 1, end: 3 },
+					{ start: 5, end: 7 },
+				],
+				copyFormat: CopyFormat.Hex,
+			});
+
+			expect(await vscode.env.clipboard.readText()).to.equal("01020506");
+			expect([...(await document.readBufferWithEdits(0, 10))]).to.deep.equal([0, 3, 4, 7, 8, 9]);
+		});
+
 		it("does not touch the clipboard for plain deletes", async () => {
 			await vscode.env.clipboard.writeText("unchanged");
 			const document = await makeDocument([0, 1, 2, 3]);
