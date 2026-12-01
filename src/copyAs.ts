@@ -6,18 +6,30 @@ interface QuickPickCopyFormat extends vscode.QuickPickItem {
 	label: CopyFormat;
 }
 
-export const copyAsFormats: { [K in CopyFormat]: (buffer: Uint8Array, filename: string) => void } =
-	{
-		[CopyFormat.HexOctets]: copyAsHexOctets,
-		[CopyFormat.Hex]: copyAsHex,
-		[CopyFormat.Literal]: copyAsLiteral,
-		[CopyFormat.Utf8]: copyAsText,
-		[CopyFormat.C]: copyAsC,
-		[CopyFormat.Go]: copyAsGo,
-		[CopyFormat.Java]: copyAsJava,
-		[CopyFormat.JSON]: copyAsJSON,
-		[CopyFormat.Base64]: copyAsBase64,
+/** Formats the bytes as text for each "Copy As" format. */
+export const copyAsFormatters: {
+	[K in CopyFormat]: (buffer: Uint8Array, filename: string) => string;
+} = {
+	[CopyFormat.HexOctets]: formatAsHexOctets,
+	[CopyFormat.Hex]: formatAsHex,
+	[CopyFormat.Literal]: formatAsLiteral,
+	[CopyFormat.Utf8]: formatAsText,
+	[CopyFormat.C]: formatAsC,
+	[CopyFormat.Go]: formatAsGo,
+	[CopyFormat.Java]: formatAsJava,
+	[CopyFormat.JSON]: formatAsJSON,
+	[CopyFormat.Base64]: formatAsBase64,
+};
+
+/** Copies the bytes to the clipboard in each "Copy As" format. */
+export const copyAsFormats = {} as {
+	[K in CopyFormat]: (buffer: Uint8Array, filename: string) => void;
+};
+for (const format of Object.keys(copyAsFormatters) as CopyFormat[]) {
+	copyAsFormats[format] = (buffer, filename) => {
+		vscode.env.clipboard.writeText(copyAsFormatters[format](buffer, filename));
 	};
+}
 
 export const copyAs = async (messaging: ExtensionHostMessageHandler): Promise<void> => {
 	const formats: QuickPickCopyFormat[] = [
@@ -43,21 +55,19 @@ export const copyAs = async (messaging: ExtensionHostMessageHandler): Promise<vo
 	});
 };
 
-export function copyAsText(buffer: Uint8Array) {
-	vscode.env.clipboard.writeText(new TextDecoder().decode(buffer));
+function formatAsText(buffer: Uint8Array) {
+	return new TextDecoder().decode(buffer);
 }
 
-export function copyAsHexOctets(buffer: Uint8Array) {
-	const hexString = Array.from(buffer, (b) => b.toString(16).toUpperCase().padStart(2, "0")).join(" ")
-	vscode.env.clipboard.writeText(hexString)
+function formatAsHexOctets(buffer: Uint8Array) {
+	return Array.from(buffer, (b) => b.toString(16).toUpperCase().padStart(2, "0")).join(" ")
 }
 
-export function copyAsHex(buffer: Uint8Array) {
-	const hexString = Array.from(buffer, b => b.toString(16).padStart(2, "0")).join("");
-	vscode.env.clipboard.writeText(hexString);
+function formatAsHex(buffer: Uint8Array) {
+	return Array.from(buffer, b => b.toString(16).padStart(2, "0")).join("");
 }
 
-export function copyAsLiteral(buffer: Uint8Array) {
+function formatAsLiteral(buffer: Uint8Array) {
 	let encoded: string = "";
 	const hexString = Array.from(buffer, b => b.toString(16).padStart(2, "0")).join("");
 	const digits = hexString.match(/.{1,2}/g);
@@ -65,10 +75,10 @@ export function copyAsLiteral(buffer: Uint8Array) {
 		encoded = "\\x" + digits.join("\\x");
 	}
 
-	vscode.env.clipboard.writeText(encoded);
+	return encoded;
 }
 
-export function copyAsC(buffer: Uint8Array, filename: string) {
+function formatAsC(buffer: Uint8Array, filename: string) {
 	const len = buffer.length;
 	let content: string = `unsigned char ${filename}[${len}] =\n{`;
 
@@ -86,10 +96,10 @@ export function copyAsC(buffer: Uint8Array, filename: string) {
 		content = content.replace(/\n/g, "\r\n");
 	}
 
-	vscode.env.clipboard.writeText(content);
+	return content;
 }
 
-export function copyAsGo(buffer: Uint8Array, filename: string) {
+function formatAsGo(buffer: Uint8Array, filename: string) {
 	const len = buffer.length;
 	let content: string = `// ${filename} (${len} bytes)\n`;
 	content += `var ${filename} = []byte{`;
@@ -108,10 +118,10 @@ export function copyAsGo(buffer: Uint8Array, filename: string) {
 		content = content.replace(/\n/g, "\r\n");
 	}
 
-	vscode.env.clipboard.writeText(content);
+	return content;
 }
 
-export function copyAsJava(buffer: Uint8Array, filename: string) {
+function formatAsJava(buffer: Uint8Array, filename: string) {
 	const len = buffer.length;
 	let content: string = `byte ${filename}[] =\n{`;
 
@@ -129,13 +139,13 @@ export function copyAsJava(buffer: Uint8Array, filename: string) {
 		content = content.replace(/\n/g, "\r\n");
 	}
 
-	vscode.env.clipboard.writeText(content);
+	return content;
 }
 
-export function copyAsJSON(buffer: Uint8Array) {
-	vscode.env.clipboard.writeText(JSON.stringify(buffer));
+function formatAsJSON(buffer: Uint8Array) {
+	return JSON.stringify(buffer);
 }
 
-export function copyAsBase64(buffer: Uint8Array) {
-	vscode.env.clipboard.writeText(base64.fromUint8Array(buffer));
+function formatAsBase64(buffer: Uint8Array) {
+	return base64.fromUint8Array(buffer);
 }
