@@ -136,7 +136,10 @@ export class HexDocument extends Disposable implements vscode.CustomDocument {
 	 * Reads the amount of data from the model, including edits, into a
 	 * buffer of the requested length.
 	 */
-	public async readBufferWithEdits(offset: number, length: number): Promise<Uint8Array> {
+	public async readBufferWithEdits(
+		offset: number,
+		length: number,
+	): Promise<Uint8Array<ArrayBuffer>> {
 		const target = new Uint8Array(length);
 		let soFar = 0;
 		for await (const chunk of this.model.readWithUnsavedEdits(offset)) {
@@ -154,7 +157,7 @@ export class HexDocument extends Disposable implements vscode.CustomDocument {
 	/**
 	 * Reads into the buffer from the original file, without edits.
 	 */
-	public async readBuffer(offset: number, length: number): Promise<Uint8Array> {
+	public async readBuffer(offset: number, length: number): Promise<Uint8Array<ArrayBuffer>> {
 		const target = new Uint8Array(length);
 		const read = await this.model.readInto(offset, target);
 		return read === length ? target : target.slice(0, read);

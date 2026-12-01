@@ -257,10 +257,11 @@
     "@eslint/js": "^10.0.1",
     "@types/chai": "^5",
     "@types/mocha": "^10",
-    "@types/node": "^22",
+    "@types/node": "^18.19.130",
     "@types/react": "^17.0.38",
     "@types/react-dom": "^17.0.11",
     "@types/vscode": "^1.89.0",
+    "@typescript/native": "npm:typescript@^7.0.2",
     "@vscode/test-electron": "^2.5.2",
     "chai": "^6",
     "esbuild": "^0.25",
@@ -270,7 +271,7 @@
     "globals": "^17.14.0",
     "mocha": "^12.0.0",
     "prettier": "^3.10.1",
-    "typescript": "^5.3.3",
+    "typescript": "npm:@typescript/typescript6@^6.0.2",
     "typescript-eslint": "^8.74.0"
   },
   "dependencies": {
@@ -290,5 +291,10 @@
     "printWidth": 100,
     "tabWidth": 2,
     "arrowParens": "avoid"
+  },
+  "overrides": {
+    "typescript-eslint": {
+      "@typescript/native": "$@typescript/native"
+    }
   }
 }
