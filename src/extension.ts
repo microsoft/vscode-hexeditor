@@ -12,6 +12,7 @@ import { HexDiffFSProvider } from "./hexDiffFS";
 import { HexEditorProvider } from "./hexEditorProvider";
 import { HexEditorRegistry } from "./hexEditorRegistry";
 import { prepareLazyInitDiffWorker } from "./initWorker";
+import { goToNonZeroByte } from "./nonZeroByte";
 import { showSelectBetweenOffsets } from "./selectBetweenOffsets";
 import StatusEditMode from "./statusEditMode";
 import StatusFocus from "./statusFocus";
@@ -107,6 +108,15 @@ export async function activate(context: vscode.ExtensionContext) {
 		}
 	});
 
+	const goToNextNonZeroByteCommand = vscode.commands.registerCommand(
+		"hexEditor.goToNextNonZeroByte",
+		() => goToNonZeroByte(registry, "next"),
+	);
+	const goToPreviousNonZeroByteCommand = vscode.commands.registerCommand(
+		"hexEditor.goToPreviousNonZeroByte",
+		() => goToNonZeroByte(registry, "previous"),
+	);
+
 	const compareSelectedCommand = vscode.commands.registerCommand(
 		"hexEditor.compareSelected",
 		async (...args) => {
@@ -131,6 +141,7 @@ export async function activate(context: vscode.ExtensionContext) {
 	context.subscriptions.push(openWithCommand);
 	context.subscriptions.push(telemetryReporter);
 	context.subscriptions.push(copyOffsetAsDec, copyOffsetAsHex);
+	context.subscriptions.push(goToNextNonZeroByteCommand, goToPreviousNonZeroByteCommand);
 	context.subscriptions.push(compareSelectedCommand);
 	context.subscriptions.push(
 		vscode.workspace.registerFileSystemProvider("hexdiff", new HexDiffFSProvider(), {

@@ -172,6 +172,16 @@
         "command": "hexEditor.compareSelected",
         "category": "%name%",
         "title": "%hexEditor.compareSelected%"
+      },
+      {
+        "command": "hexEditor.goToNextNonZeroByte",
+        "category": "%name%",
+        "title": "%hexEditor.goToNextNonZeroByte%"
+      },
+      {
+        "command": "hexEditor.goToPreviousNonZeroByte",
+        "category": "%name%",
+        "title": "%hexEditor.goToPreviousNonZeroByte%"
       }
     ],
     "viewsContainers": {
@@ -202,6 +212,14 @@
         },
         {
           "command": "hexEditor.switchEditMode",
+          "when": "hexEditor:isActive"
+        },
+        {
+          "command": "hexEditor.goToNextNonZeroByte",
+          "when": "hexEditor:isActive"
+        },
+        {
+          "command": "hexEditor.goToPreviousNonZeroByte",
           "when": "hexEditor:isActive"
         },
         {

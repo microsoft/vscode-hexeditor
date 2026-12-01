@@ -21,5 +21,7 @@
 	"hexEditor.copyOffsetAsDec": "Copy Offset as Decimal",
 	"hexEditor.copyOffsetAsHex": "Copy Offset as Hex",
 	"hexEditor.compareSelected": "Compare Selected in HexEditor (Experimental)",
+	"hexEditor.goToNextNonZeroByte": "Go To Next Non-Zero Byte",
+	"hexEditor.goToPreviousNonZeroByte": "Go To Previous Non-Zero Byte",
 	"dataInspectorView": "Data Inspector"
 }
