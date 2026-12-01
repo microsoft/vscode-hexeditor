@@ -729,15 +729,19 @@ const DataRowContents: React.FC<{
 							+
 						</DataCell>,
 					);
-					chars.push(
-						<DataCell key={i} offset={boffset} isChar={true} isAppend={true} value={value}>
-							+
-						</DataCell>,
-					);
+					if (showDecodedText) {
+						chars.push(
+							<DataCell key={i} offset={boffset} isChar={true} isAppend={true} value={value}>
+								+
+							</DataCell>,
+						);
+					}
 					isRowWithInsertDataCell = false;
 				} else {
 					bytes.push(<EmptyDataCell key={i} />);
-					chars.push(<EmptyDataCell key={i} />);
+					if (showDecodedText) {
+						chars.push(<EmptyDataCell key={i} />);
+					}
 				}
 				continue;
 			}
