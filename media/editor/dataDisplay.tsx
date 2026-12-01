@@ -2,7 +2,7 @@
 // Licensed under the MIT license
 
 import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useRecoilValue, useSetRecoilState } from "recoil";
+import { useRecoilCallback, useRecoilValue, useSetRecoilState } from "recoil";
 import { HexDecorator } from "../../shared/decorators";
 import { EditRangeOp, HexDocumentEditOp } from "../../shared/hexDocumentModel";
 import {
@@ -34,6 +34,7 @@ import {
 	getAsciiCharacter,
 	getScrollDimensions,
 	HexDecoratorStyles,
+	isMac,
 	parseHexDigit,
 	throwOnUndefinedAccessInDev,
 } from "./util";
@@ -192,16 +193,62 @@ export const DataDisplay: React.FC = () => {
 		ctx.unsavedRanges = unsavedRanges;
 	}, [allEditTimeline, unsavedEditIndex]);
 
+	const isDataFocused = () =>
+		document.activeElement === document.body ||
+		!!containerRef.current?.contains(document.activeElement);
+
+	const selectAllBytes = useRecoilCallback(
+		({ snapshot }) =>
+			() => {
+				if (fileSize === undefined) {
+					return false;
+				}
+
+				ctx.isSelecting = undefined;
+				if (!ctx.focusedElement && fileSize > 0) {
+					// Copying needs a focused byte, so focus the first visible one to avoid scrolling.
+					const firstVisible = snapshot.getLoadable(select.offset).getValue();
+					ctx.focusedElement = new FocusedElement(false, Math.min(firstVisible, fileSize - 1));
+				}
+				ctx.setSelectionRanges(fileSize > 0 ? [new Range(0, fileSize)] : []);
+				return true;
+			},
+		[fileSize],
+	);
+
+	// "Select All" from the keyboard, the Edit menu, or VS Code (which runs
+	// `document.execCommand("selectAll")` in the webview) dispatches `selectstart`
+	// on the body when focus isn't in an editable element. Select all bytes
+	// instead of letting the browser select all of the text on the page.
+	useGlobalHandler(
+		"selectstart",
+		(e: Event) => {
+			if (e.target === document.body && isDataFocused() && selectAllBytes()) {
+				e.preventDefault();
+			}
+		},
+		[selectAllBytes],
+	);
+
 	useGlobalHandler(
 		"keydown",
 		(e: KeyboardEvent) => {
 			// handle keydown events not sent to a more specific element. The user can
 			// scroll to a point where the 'focused' element is no longer rendered,
 			// but we still want to allow use of arrow keys.
+			if (!isDataFocused()) {
+				return;
+			}
+
 			if (
-				document.activeElement !== document.body &&
-				!containerRef.current?.contains(document.activeElement)
+				(isMac ? e.metaKey : e.ctrlKey) &&
+				!e.altKey &&
+				!e.shiftKey &&
+				e.key.toLowerCase() === "a"
 			) {
+				if (selectAllBytes()) {
+					e.preventDefault();
+				}
 				return;
 			}
 
@@ -277,7 +324,7 @@ export const DataDisplay: React.FC = () => {
 				ctx.setSelectionRanges([Range.single(next.byte)]);
 			}
 		},
-		[dimensions, columnWidth, fileSize],
+		[dimensions, columnWidth, fileSize, selectAllBytes],
 	);
 
 	useGlobalHandler<ClipboardEvent>("paste", evt => {
