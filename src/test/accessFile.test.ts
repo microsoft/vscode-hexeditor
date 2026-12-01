@@ -145,6 +145,7 @@ describe("accessFile", () => {
 			expect(await accessor.getSize()).to.equal(10);
 			expect(await read(accessor, 7, 5)).to.deep.equal([7, 8, 9]);
 			expect(await read(accessor, 10, 5)).to.deep.equal([]);
+			expect(await accessor.read(15, new Uint8Array(5))).to.equal(0);
 		});
 
 		it("starts empty without data", async () => {
@@ -178,6 +179,7 @@ describe("accessFile", () => {
 			expect(await accessor.getSize()).to.equal(10);
 			expect(await read(accessor, 4, 3)).to.deep.equal([4, 5, 6]);
 			expect(await read(accessor, 10, 3)).to.deep.equal([]);
+			expect(await accessor.read(20, new Uint8Array(3))).to.equal(0);
 		});
 
 		it("is read-only on read-only file systems", async () => {

@@ -84,6 +84,14 @@ describe("HexDocument", () => {
 		expect(await doc.size()).to.equal(10);
 	});
 
+	it("reads nothing past the end of untitled documents", async () => {
+		const doc = await open(vscode.Uri.parse("untitled:past-end.bin"), {
+			untitledDocumentData: original,
+		});
+		expect(Array.from(await doc.readBuffer(8, 100))).to.deep.equal([8, 9]);
+		expect((await doc.readBuffer(20, 100)).length).to.equal(0);
+	});
+
 	it("replaces bytes, inserting whatever extends past the end", async () => {
 		const doc = await open(await getTempFile(original));
 		const inBounds = await doc.replace(1, new Uint8Array([11, 12]));

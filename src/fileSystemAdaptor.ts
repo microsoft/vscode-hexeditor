@@ -287,7 +287,7 @@ class SimpleFileAccessor implements FileAccessor {
 
 	async read(offset: number, data: Uint8Array): Promise<number> {
 		const contents = await this.getContents();
-		const cpy = Math.min(data.length, contents.length - offset);
+		const cpy = Math.max(0, Math.min(data.length, contents.length - offset));
 		data.set(contents.subarray(offset, cpy + offset));
 		return cpy;
 	}
