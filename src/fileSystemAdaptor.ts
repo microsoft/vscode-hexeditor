@@ -303,7 +303,8 @@ class SimpleFileAccessor implements FileAccessor {
 				throw new vscode.CancellationError();
 			}
 
-			chunks.push(chunk);
+			// Copy the chunk, since streams may reuse their buffer between yields (#585)
+			chunks.push(chunk.slice());
 			length += chunk.length;
 		}
 
@@ -315,6 +316,7 @@ class SimpleFileAccessor implements FileAccessor {
 		}
 
 		await vscode.workspace.fs.writeFile(vscode.Uri.parse(this.uri), data);
+		this.contents = data;
 	}
 
 	async writeBulk(ops: readonly FileWriteOp[]): Promise<void> {
