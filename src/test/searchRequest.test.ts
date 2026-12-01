@@ -221,4 +221,31 @@ Lorem ad ullamco ad deserunt voluptate ullamco et in commodo et exercitation dui
 			expect(cancelled.results.map(r => r.text)).to.deep.equal(["a1"]);
 		});
 	});
+
+	const makeBinaryDocument = async (content: number[]) =>
+		new HexDocument(
+			new HexDocumentModel({
+				accessor: await getTestFileAccessor(new Uint8Array(content)),
+				supportsLengthChanges: false,
+				isFiniteSize: true,
+			}),
+			false,
+			0,
+		);
+
+	const collectResults = async (req: ISearchRequest) => {
+		const results: SearchResult[] = [];
+		for await (const progress of req.search()) {
+			results.push(...progress.results);
+		}
+		return results.map(r => ({ from: r.from, to: r.to, previous: [...r.previous] }));
+	};
+
+	it("reports the matched bytes for regex matches containing non-ASCII bytes", async () => {
+		const doc = await makeBinaryDocument([0x61, 0x62, 0xe9, 0x80, 0x63, 0x64]);
+		expect(
+			await collectResults(new RegexSearchRequest(doc, { re: "b..c" }, true, undefined)),
+		).to.deep.equal([{ from: 1, to: 5, previous: [0x62, 0xe9, 0x80, 0x63] }]);
+	});
+
 });
