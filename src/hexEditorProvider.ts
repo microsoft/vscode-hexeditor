@@ -189,6 +189,7 @@ export class HexEditorProvider implements vscode.CustomEditorProvider<HexDocumen
 		// Setup initial content for the webview
 		webviewPanel.webview.options = {
 			enableScripts: true,
+			localResourceRoots: [vscode.Uri.joinPath(this._context.extensionUri, "dist")],
 		};
 		webviewPanel.webview.html = this.getHtmlForWebview(webviewPanel.webview);
 		webviewPanel.webview.onDidReceiveMessage(e => messageHandler.handleMessage(e));

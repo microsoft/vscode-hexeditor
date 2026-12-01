@@ -39,7 +39,7 @@ export class DataInspectorView extends Disposable implements vscode.WebviewViewP
 		this._view = webviewView;
 		webviewView.webview.options = {
 			enableScripts: true,
-			localResourceRoots: [this._extensionURI],
+			localResourceRoots: [vscode.Uri.joinPath(this._extensionURI, "dist")],
 		};
 		webviewView.webview.html = this._getWebviewHTML(webviewView.webview);
 
