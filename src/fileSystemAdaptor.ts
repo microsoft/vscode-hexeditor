@@ -217,12 +217,12 @@ class NativeFileAccessor implements FileAccessor {
 	}
 
 	writeBulk(ops: readonly FileWriteOp[]): Promise<void> {
+		// Edits may overlap (e.g. the same byte replaced twice), and concurrent
+		// positional writes on one handle have no ordering guarantee, so write in order.
 		return this.handle.borrow<void>(async fd => {
-			return Promise.all(
-				ops.map(({ data, offset }) => {
-					return fd.write(data, 0, data.byteLength, offset);
-				}),
-			);
+			for (const { data, offset } of ops) {
+				await fd.write(data, 0, data.byteLength, offset);
+			}
 		});
 	}
 
@@ -421,14 +421,13 @@ class DebugFileAccessor implements FileAccessor {
 	}
 
 	async writeBulk(ops: readonly FileWriteOp[]): Promise<void> {
-		await Promise.all(
-			ops.map(op =>
-				vscode.workspace.fs.writeFile(
-					this.referenceRange(op.offset, op.offset + op.data.length),
-					op.data,
-				),
-			),
-		);
+		// Sequential for the same reason as NativeFileAccessor.writeBulk.
+		for (const op of ops) {
+			await vscode.workspace.fs.writeFile(
+				this.referenceRange(op.offset, op.offset + op.data.length),
+				op.data,
+			);
+		}
 	}
 
 	private referenceRange(from: number, to: number) {
