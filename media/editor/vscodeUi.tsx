@@ -1,8 +1,15 @@
-import { VirtualElement } from "@popperjs/core";
+import {
+	arrow as arrowMiddleware,
+	autoUpdate,
+	flip,
+	hide as hideMiddleware,
+	shift,
+	useFloating,
+	type VirtualElement,
+} from "@floating-ui/react-dom";
 import Close from "@vscode/codicons/src/icons/close.svg";
 import React, { KeyboardEvent, useEffect, useState } from "react";
 import ReactDOM from "react-dom";
-import { usePopper } from "react-popper";
 import { useGlobalHandler } from "./hooks";
 import { strings } from "./strings";
 import { clsx, throwOnUndefinedAccessInDev } from "./util";
@@ -107,7 +114,7 @@ const PopoverArrow: React.FC<{ size: number } & React.SVGProps<SVGSVGElement>> =
 }) => {
 	const w = h * 1.5;
 	return (
-		<svg data-popper-arrow height={h} width={w} {...props}>
+		<svg height={h} width={w} {...props}>
 			<polygon points={`${w / 2},0 ${w},${h} 0,${h}`} />
 			<polygon points={`${w / 2},1 ${w - 1},${h} 1,${h}`} />
 		</svg>
@@ -124,45 +131,51 @@ export const Popover: React.FC<IPopoverProps> = ({
 	hide,
 	...props
 }) => {
-	const [popperElement, setPopperElement] = useState<HTMLElement | null>(null);
 	const [arrowElement, setArrowElement] = useState<HTMLElement | null>(null);
-	const { styles, attributes } = usePopper(
-		anchor,
-		popperElement,
-		arrow && {
-			modifiers: [
-				{
-					name: "arrow",
-					options: { element: arrowElement },
-				},
-			],
-		},
-	);
+	// Bottom placement, flipping and shifting to stay in view, plus the arrow when requested.
+	const { refs, elements, floatingStyles, middlewareData } = useFloating({
+		elements: { reference: anchor },
+		placement: "bottom",
+		whileElementsMounted: autoUpdate,
+		middleware: [
+			flip(),
+			shift(),
+			arrow && arrowMiddleware({ element: arrowElement }),
+			hideMiddleware(),
+		],
+	});
+	const floatingElement = elements.floating;
+	// Don't show the popover while its anchor is out of view or no longer in the
+	// document, e.g. after the hovered byte is scrolled away; it would otherwise
+	// be positioned at the corner of the window and cover the bytes.
+	const isShown =
+		visible &&
+		!middlewareData.hide?.referenceHidden &&
+		!(anchor instanceof Element && !anchor.isConnected);
 	useEffect(() => {
 		if (visible && focusable) {
-			popperElement?.focus();
+			floatingElement?.focus();
 		}
 	}, [visible]);
 
 	useGlobalHandler<MouseEvent>(
 		"mousedown",
 		evt => {
-			if (evt.target instanceof Element && !popperElement?.contains(evt.target)) {
+			if (evt.target instanceof Element && !floatingElement?.contains(evt.target)) {
 				hide();
 			}
 		},
-		[hide, popperElement],
+		[hide, floatingElement],
 	);
 
 	return ReactDOM.createPortal(
 		<div
-			ref={setPopperElement}
-			aria-hidden={!visible}
-			className={clsx(style.popover, !visible && style.popoverHidden)}
-			style={styles.popper}
-			tabIndex={visible ? 0 : -1}
+			ref={refs.setFloating}
+			aria-hidden={!isShown}
+			className={clsx(style.popover, !isShown && style.popoverHidden)}
+			style={floatingStyles}
+			tabIndex={isShown ? 0 : -1}
 			role="region"
-			{...attributes.popper}
 			{...props}
 		>
 			<div className={className} style={arrow && { margin: arrow.size - 1 }}>
@@ -172,8 +185,7 @@ export const Popover: React.FC<IPopoverProps> = ({
 				<div
 					ref={setArrowElement}
 					className={arrow.className}
-					style={styles.arrow}
-					{...attributes.arrow}
+					style={{ left: middlewareData.arrow?.x, top: middlewareData.arrow?.y }}
 				>
 					<PopoverArrow size={arrow.size} />
 				</div>

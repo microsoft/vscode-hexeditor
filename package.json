@@ -312,7 +312,7 @@
     "typescript-eslint": "^8.74.0"
   },
   "dependencies": {
-    "@popperjs/core": "^2.11.6",
+    "@floating-ui/react-dom": "^2.1.9",
     "@vscode/codicons": "0.0.45",
     "@vscode/extension-telemetry": "^1.5.2",
     "cockatiel": "^4.0.0",
@@ -322,7 +322,6 @@
     "js-base64": "^3.9.7",
     "react": "^18.2.0",
     "react-dom": "^18.2.0",
-    "react-popper": "^2.3.0",
     "vscode-webview-tools": "^0.1.1"
   },
   "prettier": {
