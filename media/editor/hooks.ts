@@ -128,11 +128,13 @@ export const useGlobalHandler = <T = Event>(
 };
 
 /**
- * Hook that returns up to "count" bytes at the offset in the file.
+ * Hook that returns up to "count" bytes at the offset in the file, or
+ * undefined while the data is first loaded. Like data pages, it doesn't
+ * suspend, and keeps returning the last bytes while they're reloaded.
  * @param offset The byte offset in the file
  * @param count The number of bytes to read
  */
-export const useFileBytes = (offset: number, count: number) => {
+export const useFileBytes = (offset: number, count: number): Uint8Array | undefined => {
 	const dataPageSize = useAtomValue(select.dataPageSize);
 	if (count > dataPageSize) {
 		throw new Error("Cannot useFileBytes() with a count larger than the page size");
@@ -146,9 +148,12 @@ export const useFileBytes = (offset: number, count: number) => {
 	const endPageNo = Math.floor((offset + count) / dataPageSize);
 	const endPageStartsAt = endPageNo * dataPageSize;
 
-	const startPage = useAtomValue(select.editedDataPages(startPageNo));
-	const endPage = useAtomValue(select.editedDataPages(endPageNo));
+	const startPage = useLastAsyncAtomValue(select.editedDataPages(startPageNo));
+	const endPage = useLastAsyncAtomValue(select.editedDataPages(endPageNo));
 	const target = useMemo(() => new Uint8Array(count), [count]);
+	if (startPage === undefined || endPage === undefined) {
+		return undefined;
+	}
 
 	for (let i = 0; i < count; i++) {
 		const value =

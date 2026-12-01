@@ -2,7 +2,7 @@
 // Licensed under the MIT license.
 
 import { Provider, useAtom, useAtomValue, useSetAtom } from "jotai";
-import React, { StrictMode, Suspense, useLayoutEffect } from "react";
+import React, { StrictMode, useLayoutEffect } from "react";
 import { createRoot } from "react-dom/client";
 import { InspectorLocation } from "../../shared/protocol";
 import { DataHeader } from "./dataDisplay";
@@ -38,11 +38,7 @@ const Root: React.FC = () => {
 		return () => window.removeEventListener("resize", applyDimensions);
 	}, [theme]);
 
-	return (
-		<Suspense fallback={<VsProgressIndicator />}>
-			<Editor />
-		</Suspense>
-	);
+	return <Editor />;
 };
 
 const Editor: React.FC = () => {

@@ -1,5 +1,5 @@
 import { useAtomValue } from "jotai";
-import React, { Suspense, useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { dataInspectorLookahead, Endianness } from "../../shared/protocol";
 import { FocusedElement, getDataCellElement, useDisplayContext } from "./dataDisplayContext";
 import _style from "./dataInspector.css";
@@ -41,9 +41,7 @@ export const DataInspectorHover: React.FC = () => {
 
 	return (
 		<VsTooltipPopover anchor={anchor} hide={() => setInspected(undefined)} visible={true}>
-			<Suspense fallback={strings.loadingDotDotDot}>
-				<InspectorContents columns={4} offset={inspected.byte} />
-			</Suspense>
+			<InspectorContents columns={4} offset={inspected.byte} />
 		</VsTooltipPopover>
 	);
 };
@@ -71,11 +69,7 @@ export const DataInspectorAside: React.FC<{ onInspecting?(isInspecting: boolean)
 		return null;
 	}
 
-	return (
-		<Suspense fallback={null}>
-			<InspectorContents columns={2} offset={inspected.byte} />
-		</Suspense>
-	);
+	return <InspectorContents columns={2} offset={inspected.byte} />;
 };
 
 /** Inner contents of the data inspector, reused between the hover and aside inspector views. */
@@ -86,6 +80,10 @@ const InspectorContents: React.FC<{
 	const defaultEndianness = useAtomValue(select.editorSettings).defaultEndianness;
 	const [endianness, setEndianness] = usePersistedState("endianness", defaultEndianness);
 	const target = useFileBytes(offset, dataInspectorLookahead);
+	if (target === undefined) {
+		return <>{strings.loadingDotDotDot}</>;
+	}
+
 	const dv = new DataView(target.buffer);
 	const le = endianness === Endianness.Little;
 
