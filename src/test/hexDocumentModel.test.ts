@@ -450,6 +450,49 @@ describe("HexDocumentModel", () => {
 			expect(await readAll(model.readWithUnsavedEdits())).to.deep.equal(withInsert);
 		});
 
+		it("undoes saved changes made of several edits in reverse order", async () => {
+			const m = new HexDocumentModel({
+				accessor: await getTestFileAccessor(new Uint8Array(original)),
+				supportsLengthChanges: true,
+				isFiniteSize: true,
+			});
+			// Each edit applies to the result of the previous one, like a
+			// multi-range delete or "replace all" with a different length.
+			const deletes = m.makeEdits([
+				{ op: HexDocumentEditOp.Delete, offset: 5, previous: new Uint8Array([5]) },
+				{ op: HexDocumentEditOp.Delete, offset: 2, previous: new Uint8Array([2]) },
+			]);
+			const replaces = m.makeEdits([
+				{
+					op: HexDocumentEditOp.Replace,
+					offset: 5,
+					value: new Uint8Array([60, 61, 62]),
+					previous: new Uint8Array([7]),
+				},
+				{
+					op: HexDocumentEditOp.Replace,
+					offset: 0,
+					value: new Uint8Array([]),
+					previous: new Uint8Array([0, 1]),
+				},
+			]);
+			const edited = new Uint8Array([3, 4, 6, 60, 61, 62, 8, 9]);
+			expect(await readAll(m.readWithUnsavedEdits())).to.deep.equal(edited);
+			await m.save();
+
+			replaces.undo();
+			expect(await readAll(m.readWithUnsavedEdits())).to.deep.equal(
+				new Uint8Array([0, 1, 3, 4, 6, 7, 8, 9]),
+			);
+			deletes.undo();
+			expect(await readAll(m.readWithUnsavedEdits())).to.deep.equal(new Uint8Array(original));
+
+			deletes.redo();
+			replaces.redo();
+			expect(await readAll(m.readWithUnsavedEdits())).to.deep.equal(edited);
+			m.dispose();
+		});
+
 		it("undoes saved replacements", async () => {
 			const ref = model.makeEdits([
 				{

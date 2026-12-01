@@ -293,11 +293,12 @@ export class HexDocumentModel {
 		return {
 			undo: () => {
 				// If the file wasn't saved, just removed the pending edits.
-				// Otherwise, append reversed edits.
+				// Otherwise, append reversed edits. Each edit applies to the result of
+				// the previous one, so they must be reversed last-to-first.
 				if (this.unsavedEditIndex <= index) {
 					this._edits.splice(index, edits.length);
 				} else {
-					this._edits.push(...edits.map(reverseEdit));
+					this._edits.push(...edits.map(reverseEdit).reverse());
 				}
 				this.getAllEditTimeline.forget();
 				this.getUnsavedEditTimeline.forget();
