@@ -112,6 +112,8 @@ build({
 	minify: false,
 	platform: "node",
 	outfile: "out/test.js",
+	// Webview modules under test read navigator.userAgent, which the extension host doesn't have.
+	define: { "navigator.userAgent": '""' },
 	plugins: [testFilesPlugin, svgr, css({ v2: true, filter: /\.css$/i })],
 });
 
