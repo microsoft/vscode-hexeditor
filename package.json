@@ -260,7 +260,7 @@
     "@types/node": "^18.19.130",
     "@types/react": "^17.0.38",
     "@types/react-dom": "^17.0.11",
-    "@types/vscode": "^1.89.0",
+    "@types/vscode": "~1.89.0",
     "@typescript/native": "npm:typescript@^7.0.2",
     "@vscode/test-electron": "^2.5.2",
     "chai": "^6",
