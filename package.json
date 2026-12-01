@@ -278,10 +278,10 @@
   "dependencies": {
     "@popperjs/core": "^2.11.6",
     "@vscode/codicons": "0.0.45",
-    "@vscode/extension-telemetry": "^1.5.1",
+    "@vscode/extension-telemetry": "^1.5.2",
     "cockatiel": "^4.0.0",
     "diff": "^9.0.0",
-    "js-base64": "^3.7.2",
+    "js-base64": "^3.9.7",
     "react": "^18.2.0",
     "react-dom": "^18.2.0",
     "react-popper": "^2.3.0",
