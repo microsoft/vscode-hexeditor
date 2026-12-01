@@ -20,7 +20,7 @@
     "Other"
   ],
   "icon": "icon.png",
-	"activationEvents": [],
+  "activationEvents": [],
   "main": "./dist/extension.js",
   "browser": "./dist/web/extension.js",
   "l10n": "./l10n",
@@ -254,6 +254,7 @@
     "test": "tsc --noEmit && node ./src/test/runTest.js"
   },
   "devDependencies": {
+    "@eslint/js": "^10.0.1",
     "@types/chai": "^5",
     "@types/mocha": "^10",
     "@types/node": "^22",
@@ -265,12 +266,12 @@
     "esbuild": "^0.25",
     "esbuild-css-modules-plugin": "^3.1.0",
     "esbuild-plugin-svgr": "^3",
-    "eslint": "^9",
-    "globals": "^16",
+    "eslint": "^10.15.0",
+    "globals": "^17.14.0",
     "mocha": "^12.0.0",
-    "prettier": "^3.2.4",
+    "prettier": "^3.10.1",
     "typescript": "^5.3.3",
-    "typescript-eslint": "^8"
+    "typescript-eslint": "^8.74.0"
   },
   "dependencies": {
     "@popperjs/core": "^2.11.6",
