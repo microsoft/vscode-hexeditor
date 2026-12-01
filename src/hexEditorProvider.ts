@@ -10,6 +10,7 @@ import {
 } from "../shared/hexDocumentModel";
 import {
 	CopyFormat,
+	dataInspectorLookahead,
 	Endianness,
 	ExtensionHostMessageHandler,
 	FromWebviewMessage,
@@ -448,7 +449,9 @@ export class HexEditorProvider implements vscode.CustomEditorProvider<HexDocumen
 			case MessageType.SetInspectByte:
 				this._dataInspectorView.handleEditorMessage({
 					method: "update",
-					data: getCorrectArrayBuffer(await document.readBufferWithEdits(message.offset, 8)),
+					data: getCorrectArrayBuffer(
+						await document.readBufferWithEdits(message.offset, dataInspectorLookahead),
+					),
 				});
 				break;
 			case MessageType.UpdateEditorSettings:

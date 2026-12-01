@@ -7,6 +7,12 @@ import { promises as fs } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
 import * as vscode from "vscode";
+import { inspectableTypes } from "../../media/editor/dataInspectorProperties";
+import { HexDocumentModel } from "../../shared/hexDocumentModel";
+import { MessageType } from "../../shared/protocol";
+import { HexDocument } from "../hexDocument";
+import { HexEditorProvider } from "../hexEditorProvider";
+import { getTestFileAccessor } from "./util";
 
 const findHexEditorTab = (uri: vscode.Uri) =>
 	vscode.window.tabGroups.all
@@ -53,5 +59,32 @@ describe("HexEditorProvider", () => {
 		await fs.unlink(uri.fsPath);
 
 		expect(await waitFor(() => !findHexEditorTab(uri))).to.equal(true, "editor was not closed");
+	});
+
+	it("sends the sidebar data inspector enough bytes for every type (#565)", async () => {
+		const sent: { method: string; data?: ArrayBuffer }[] = [];
+		const dataInspectorView = { handleEditorMessage: (m: (typeof sent)[0]) => sent.push(m) };
+		const provider = new HexEditorProvider(
+			{} as any,
+			{} as any,
+			dataInspectorView as any,
+			{} as any,
+		);
+		const model = new HexDocumentModel({
+			accessor: await getTestFileAccessor(new Uint8Array(64)),
+			isFiniteSize: true,
+			supportsLengthChanges: true,
+		});
+		const document = new HexDocument(model, false, 0);
+
+		await (provider as any).onMessage(undefined, document, {
+			type: MessageType.SetInspectByte,
+			offset: 4,
+		});
+		document.dispose();
+
+		const widestType = Math.max(...inspectableTypes.map(t => t.minBytes));
+		expect(sent).to.have.lengthOf(1);
+		expect(sent[0].data?.byteLength).to.be.at.least(widestType);
 	});
 });

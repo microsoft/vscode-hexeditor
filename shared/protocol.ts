@@ -251,6 +251,9 @@ export interface SetInspectByteMessage {
 	offset: number;
 }
 
+/** Number of bytes the data inspectors read, enough for the widest inspected type (GUID). */
+export const dataInspectorLookahead = 16;
+
 export interface ReadyRequestMessage {
 	type: MessageType.ReadyRequest;
 }

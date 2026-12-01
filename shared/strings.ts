@@ -41,3 +41,8 @@ export interface ILocalizedStrings {
 }
 
 export const placeholder1 = "%1%";
+
+/** Localized strings for the sidebar data inspector webview. */
+export interface IDataInspectorStrings {
+	endOfFile: string;
+}

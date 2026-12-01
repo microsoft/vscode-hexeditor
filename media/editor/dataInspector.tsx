@@ -1,6 +1,6 @@
 import React, { Suspense, useEffect, useMemo, useState } from "react";
 import { useRecoilValue } from "recoil";
-import { Endianness } from "../../shared/protocol";
+import { dataInspectorLookahead, Endianness } from "../../shared/protocol";
 import { FocusedElement, getDataCellElement, useDisplayContext } from "./dataDisplayContext";
 import _style from "./dataInspector.css";
 import { inspectableTypes } from "./dataInspectorProperties";
@@ -78,8 +78,6 @@ export const DataInspectorAside: React.FC<{ onInspecting?(isInspecting: boolean)
 	);
 };
 
-const lookahead = 16;
-
 /** Inner contents of the data inspector, reused between the hover and aside inspector views. */
 const InspectorContents: React.FC<{
 	offset: number;
@@ -87,7 +85,7 @@ const InspectorContents: React.FC<{
 }> = ({ offset, columns }) => {
 	const defaultEndianness = useRecoilValue(select.editorSettings).defaultEndianness;
 	const [endianness, setEndianness] = usePersistedState("endianness", defaultEndianness);
-	const target = useFileBytes(offset, lookahead);
+	const target = useFileBytes(offset, dataInspectorLookahead);
 	const dv = new DataView(target.buffer);
 	const le = endianness === Endianness.Little;
 
