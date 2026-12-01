@@ -2,7 +2,7 @@
 // Licensed under the MIT license.
 
 import { Provider, useAtom, useAtomValue, useSetAtom } from "jotai";
-import React, { Suspense, useLayoutEffect, useMemo } from "react";
+import React, { StrictMode, Suspense, useLayoutEffect } from "react";
 import { createRoot } from "react-dom/client";
 import { InspectorLocation } from "../../shared/protocol";
 import { DataHeader } from "./dataDisplay";
@@ -47,10 +47,7 @@ const Root: React.FC = () => {
 
 const Editor: React.FC = () => {
 	const dimensions = useAtomValue(select.dimensions);
-	const setEdit = useSetAtom(select.edits);
-	const isReadonly = useAtomValue(select.isReadonly);
 	const inspectorLocation = useAtomValue(select.dataInspectorLocation);
-	const ctx = useMemo(() => new DisplayContext(setEdit, isReadonly), []);
 
 	const isLargeFile = useAtomValue(select.isLargeFile);
 	const [bypassLargeFilePrompt, setBypassLargeFile] = useAtom(select.bypassLargeFilePrompt);
@@ -69,19 +66,17 @@ const Editor: React.FC = () => {
 	}
 
 	return (
-		<DataDisplayContext.Provider value={ctx}>
-			<div
-				className={style.container}
-				style={{ "--cell-size": `${dimensions.rowPxHeight}px` } as React.CSSProperties}
-			>
-				<FindWidget />
-				<SettingsGear />
-				<DataHeader />
-				<ScrollContainer />
-				<ReadonlyWarning />
-				{inspectorLocation === InspectorLocation.Hover && <DataInspectorHover />}
-			</div>
-		</DataDisplayContext.Provider>
+		<div
+			className={style.container}
+			style={{ "--cell-size": `${dimensions.rowPxHeight}px` } as React.CSSProperties}
+		>
+			<FindWidget />
+			<SettingsGear />
+			<DataHeader />
+			<ScrollContainer />
+			<ReadonlyWarning />
+			{inspectorLocation === InspectorLocation.Hover && <DataInspectorHover />}
+		</div>
 	);
 };
 
@@ -92,10 +87,22 @@ root.render(<VsProgressIndicator />);
 
 // Only page data is loaded asynchronously: the initial document state is
 // requested before the first render and seeded into the store.
-select.initializeState().then(() =>
+select.initializeState().then(() => {
+	// The display context registers host message handlers and window listeners
+	// for the lifetime of the webview, so it's created once rather than during
+	// rendering, where React may construct it more than once.
+	const displayContext = new DisplayContext(
+		update => select.store.set(select.edits, update),
+		select.store.get(select.isReadonly),
+	);
+
 	root.render(
-		<Provider store={select.store}>
-			<Root />
-		</Provider>,
-	),
-);
+		<StrictMode>
+			<Provider store={select.store}>
+				<DataDisplayContext.Provider value={displayContext}>
+					<Root />
+				</DataDisplayContext.Provider>
+			</Provider>
+		</StrictMode>,
+	);
+});
