@@ -142,7 +142,7 @@ export const FindWidget: React.FC = () => {
 	/** Whether the number of results is uncapped. */
 	const [isUncapped, setUncapped] = useState(false);
 	/** Element that was focused before the find widget was shown */
-	const previouslyFocusedElement = useRef<FocusedElement>();
+	const previouslyFocusedElement = useRef<FocusedElement | undefined>(undefined);
 
 	const queryOrError = getSearchQueryOrError(query, isBinaryMode, isRegexp);
 	const replaceOrError = getReplaceOrError(replace, isBinaryMode);

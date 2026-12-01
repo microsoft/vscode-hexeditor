@@ -295,8 +295,8 @@
     "@types/chai": "^5.2.3",
     "@types/mocha": "^10.0.10",
     "@types/node": "^18.19.130",
-    "@types/react": "^18.3.32",
-    "@types/react-dom": "^18.3.7",
+    "@types/react": "^19.3.1",
+    "@types/react-dom": "^19.3.0",
     "@types/vscode": "~1.89.0",
     "@typescript/native": "npm:typescript@^7.0.2",
     "@vscode/test-electron": "^3.1.0",
@@ -320,8 +320,8 @@
     "jotai": "^3.0.2",
     "jotai-family": "^1.1.0",
     "js-base64": "^3.9.7",
-    "react": "^18.2.0",
-    "react-dom": "^18.2.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
     "vscode-webview-tools": "^0.1.1"
   },
   "prettier": {

@@ -3,7 +3,7 @@
 
 import { Provider, useAtom, useAtomValue, useSetAtom } from "jotai";
 import React, { Suspense, useLayoutEffect, useMemo } from "react";
-import { render } from "react-dom";
+import { createRoot } from "react-dom/client";
 import { InspectorLocation } from "../../shared/protocol";
 import { DataHeader } from "./dataDisplay";
 import { DataDisplayContext, DisplayContext } from "./dataDisplayContext";
@@ -85,15 +85,17 @@ const Editor: React.FC = () => {
 	);
 };
 
-render(<VsProgressIndicator />, document.body);
+const container = document.createElement("div");
+document.body.appendChild(container);
+const root = createRoot(container);
+root.render(<VsProgressIndicator />);
 
 // Only page data is loaded asynchronously: the initial document state is
 // requested before the first render and seeded into the store.
 select.initializeState().then(() =>
-	render(
+	root.render(
 		<Provider store={select.store}>
 			<Root />
 		</Provider>,
-		document.body,
 	),
 );

@@ -23,7 +23,7 @@ export const ScrollContainer: React.FC = () => {
 	const { scrollBeyondLastLine } = useAtomValue(select.codeSettings);
 	const [bounds, setBounds] = useAtom(select.scrollBounds);
 	const [offset, setOffset] = useAtom(select.offset);
-	const previousOffset = useRef<number>();
+	const previousOffset = useRef<number | undefined>(undefined);
 
 	const [scrollTop, setScrollTop] = useState(0);
 

@@ -456,7 +456,7 @@ const DataRows: React.FC = () => {
 	const endPageNo = Math.floor((offset + displayedBytes) / dataPageSize);
 	const endPageStartsAt = endPageNo * dataPageSize;
 
-	const rows: React.ReactChild[] = [];
+	const rows: React.ReactElement[] = [];
 	// i === startPageStartsAt so that we always show at least 1 page, allowing users to append to empty files (#534)
 	for (let i = startPageStartsAt; i <= endPageStartsAt && (i === startPageStartsAt || i < fileSize); i += dataPageSize) {
 		rows.push(
@@ -531,7 +531,7 @@ const DataPage: React.FC<IDataPageProps> = props => (
 
 const generateRows = (
 	props: IDataPageProps,
-	fn: (offset: number, isRowWithInsertDataCell: boolean) => React.ReactChild,
+	fn: (offset: number, isRowWithInsertDataCell: boolean) => React.ReactNode,
 ) => {
 	const rows: React.ReactNode[] = [];
 	let row = (props.rowsStart - props.pageStart) / props.columnWidth;
@@ -854,8 +854,8 @@ const DataRowContents: React.FC<{
 	}
 
 	const { bytes, chars } = useMemo(() => {
-		const bytes: React.ReactChild[] = [];
-		const chars: React.ReactChild[] = [];
+		const bytes: React.ReactElement[] = [];
+		const chars: React.ReactElement[] = [];
 		const searcher = binarySearch<HexDecorator>(d => d.range.end);
 		let j = searcher(offset, decorators);
 		for (let i = 0; i < width; i++) {

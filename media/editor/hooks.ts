@@ -76,7 +76,7 @@ export const useUniqueId = (prefix = "uniqueid-"): string =>
 const zeroRect: DOMRectReadOnly = new DOMRect();
 
 /** Uses the measured DOM size of the element, watching for resizes. */
-export const useSize = (target: React.RefObject<HTMLElement>): DOMRectReadOnly => {
+export const useSize = (target: React.RefObject<HTMLElement | null>): DOMRectReadOnly => {
 	const [size, setSize] = useState<DOMRectReadOnly>(zeroRect);
 
 	const observer = useMemo(
