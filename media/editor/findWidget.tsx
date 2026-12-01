@@ -181,7 +181,9 @@ export const FindWidget: React.FC = () => {
 	}, []);
 
 	useEffect(() => {
-		if (!query.length) {
+		// The query is persisted, so don't scan the whole file on open or after
+		// every edit while the widget is closed. Showing it re-runs the search.
+		if (!visible || !query.length) {
 			return;
 		}
 
@@ -209,6 +211,7 @@ export const FindWidget: React.FC = () => {
 			}
 		};
 	}, [
+		visible,
 		query,
 		JSON.stringify(queryOrError),
 		isUncapped,
