@@ -68,6 +68,11 @@ describe("copyAs", () => {
 		);
 	});
 
+	it("formats JSON as an array of byte values", () => {
+		expect(format(CopyFormat.JSON)).to.equal("[0,15,171,255,65,66,10,127,128]");
+		expect(JSON.parse(format(CopyFormat.JSON))).to.deep.equal(Array.from(bytes));
+	});
+
 	it("formats base64", () => {
 		expect(format(CopyFormat.Base64)).to.equal("AA+r/0FCCn+A");
 		expect(format(CopyFormat.Base64, new TextEncoder().encode("hello"))).to.equal("aGVsbG8=");
@@ -80,6 +85,7 @@ describe("copyAs", () => {
 		expect(format(CopyFormat.Literal, empty)).to.equal("");
 		expect(format(CopyFormat.Utf8, empty)).to.equal("");
 		expect(format(CopyFormat.Base64, empty)).to.equal("");
+		expect(format(CopyFormat.JSON, empty)).to.equal("[]");
 		expect(format(CopyFormat.C, empty)).to.equal(
 			["unsigned char data[0] =", "{", "};", ""].join(eol),
 		);

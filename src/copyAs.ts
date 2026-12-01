@@ -143,7 +143,7 @@ function formatAsJava(buffer: Uint8Array, filename: string) {
 }
 
 function formatAsJSON(buffer: Uint8Array) {
-	return JSON.stringify(buffer);
+	return JSON.stringify(Array.from(buffer));
 }
 
 function formatAsBase64(buffer: Uint8Array) {
