@@ -64,11 +64,31 @@ const DataCellGroup: React.FC<React.HTMLAttributes<HTMLDivElement>> = ({ childre
 	</div>
 );
 
-const Address: React.FC<React.HTMLAttributes<HTMLDivElement>> = ({ children, ...props }) => (
-	<div className={style.address} {...props}>
+const Address: React.FC<React.HTMLAttributes<HTMLDivElement>> = ({
+	children,
+	className,
+	...props
+}) => (
+	<div className={clsx(style.address, className)} {...props}>
 		{children}
 	</div>
 );
+
+/** Returns whether the focused byte is in the row starting at the offset. */
+const useIsActiveRow = (offset: number, columnWidth: number): boolean => {
+	const ctx = useDisplayContext();
+	const isInRow = (element: FocusedElement | undefined) =>
+		!!element && element.byte >= offset && element.byte < offset + columnWidth;
+	const [isActive, setIsActive] = useState(() => isInRow(ctx.focusedElement));
+
+	useEffect(() => {
+		setIsActive(isInRow(ctx.focusedElement));
+		const disposable = ctx.onDidFocus(element => setIsActive(isInRow(element)));
+		return () => disposable.dispose();
+	}, [offset, columnWidth]);
+
+	return isActive;
+};
 
 /** Offset shown in the gutter of a row. Clicking or dragging on it selects whole rows. */
 const RowAddress: React.FC<{ offset: number; columnWidth: number; fileSize: number }> = ({
@@ -77,6 +97,7 @@ const RowAddress: React.FC<{ offset: number; columnWidth: number; fileSize: numb
 	fileSize,
 }) => {
 	const ctx = useDisplayContext();
+	const isActive = useIsActiveRow(offset, columnWidth);
 
 	const onMouseDown = (e: React.MouseEvent) => {
 		if (e.button !== 0) {
@@ -111,7 +132,11 @@ const RowAddress: React.FC<{ offset: number; columnWidth: number; fileSize: numb
 	};
 
 	return (
-		<Address onMouseDown={onMouseDown} onMouseEnter={onMouseEnter}>
+		<Address
+			className={isActive ? style.addressActive : undefined}
+			onMouseDown={onMouseDown}
+			onMouseEnter={onMouseEnter}
+		>
 			{offset.toString(16).padStart(8, "0")}
 		</Address>
 	);
