@@ -60,7 +60,7 @@ export async function activate(context: vscode.ExtensionContext) {
 	const goToOffsetCommand = vscode.commands.registerCommand("hexEditor.goToOffset", () => {
 		const first = registry.activeMessaging[Symbol.iterator]().next();
 		if (first.value) {
-			showGoToOffset(first.value);
+			showGoToOffset(first.value, registry.activeDocument?.selectionState.focused);
 		}
 	});
 	const selectBetweenOffsetsCommand = vscode.commands.registerCommand(
