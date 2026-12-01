@@ -27,6 +27,7 @@ import {
 } from "./dataDisplayContext";
 import { DataInspectorAside } from "./dataInspector";
 import { useGlobalHandler, useLastAsyncRecoilValue } from "./hooks";
+import { getRowSelectionRange } from "./rowSelection";
 import * as select from "./state";
 import { strings } from "./strings";
 import {
@@ -67,6 +68,53 @@ const Address: React.FC<React.HTMLAttributes<HTMLDivElement>> = ({ children, ...
 		{children}
 	</div>
 );
+
+/** Offset shown in the gutter of a row. Clicking or dragging on it selects whole rows. */
+const RowAddress: React.FC<{ offset: number; columnWidth: number; fileSize: number }> = ({
+	offset,
+	columnWidth,
+	fileSize,
+}) => {
+	const ctx = useDisplayContext();
+
+	const onMouseDown = (e: React.MouseEvent) => {
+		if (e.button !== 0) {
+			return;
+		}
+
+		e.preventDefault();
+		const anchor = e.shiftKey && ctx.focusedElement ? ctx.focusedElement.byte : offset;
+		const rowSelection = { anchor, columnWidth, fileSize };
+		const range = getRowSelectionRange(rowSelection, offset);
+		if (!range) {
+			return;
+		}
+
+		ctx.isSelecting = undefined;
+		ctx.rowSelection = rowSelection;
+		if (!e.shiftKey) {
+			ctx.focusedElement = new FocusedElement(false, range.start);
+		}
+		if (e.ctrlKey || e.metaKey) {
+			ctx.addSelectionRange(range);
+		} else {
+			ctx.setSelectionRanges([range]);
+		}
+	};
+
+	const onMouseEnter = () => {
+		const range = ctx.rowSelection && getRowSelectionRange(ctx.rowSelection, offset);
+		if (range) {
+			ctx.replaceLastSelectionRange(range);
+		}
+	};
+
+	return (
+		<Address onMouseDown={onMouseDown} onMouseEnter={onMouseEnter}>
+			{offset.toString(16).padStart(8, "0")}
+		</Address>
+	);
+};
 
 export const DataHeader: React.FC = () => {
 	const editorSettings = useRecoilValue(select.editorSettings);
@@ -134,6 +182,7 @@ export const DataDisplay: React.FC = () => {
 	useEffect(() => {
 		const l = () => {
 			ctx.isSelecting = undefined;
+			ctx.rowSelection = undefined;
 		};
 		window.addEventListener("mouseup", l, { passive: true });
 		return () => window.removeEventListener("mouseup", l);
@@ -493,7 +542,7 @@ const generateRows = (
 				style={{ top: `${row++ * props.dimensions.rowPxHeight}px` }}
 			>
 				<DataCellGroup>
-					<Address>{i.toString(16).padStart(8, "0")}</Address>
+					<RowAddress offset={i} columnWidth={props.columnWidth} fileSize={props.fileSize} />
 				</DataCellGroup>
 				{fn(i, i === lastRowIndex)}
 			</div>,
@@ -550,7 +599,13 @@ const DataCell: React.FC<{
 
 	const onMouseEnter = useCallback(() => {
 		ctx.hoveredByte = focusedElement;
-		if (!isAppend && ctx.isSelecting !== undefined) {
+		if (ctx.rowSelection) {
+			// Keep selecting whole rows if a drag that started in the gutter moves over the data.
+			const range = getRowSelectionRange(ctx.rowSelection, offset);
+			if (range) {
+				ctx.replaceLastSelectionRange(range);
+			}
+		} else if (!isAppend && ctx.isSelecting !== undefined) {
 			ctx.replaceLastSelectionRange(Range.inclusive(ctx.isSelecting, offset));
 		}
 	}, [offset, focusedElement]);
@@ -558,7 +613,7 @@ const DataCell: React.FC<{
 	const onMouseLeave = useCallback(
 		(e: React.MouseEvent) => {
 			ctx.hoveredByte = undefined;
-			if (!isAppend && e.buttons & 1 && ctx.isSelecting === undefined) {
+			if (!isAppend && e.buttons & 1 && ctx.isSelecting === undefined && !ctx.rowSelection) {
 				ctx.isSelecting = offset;
 				if (e.ctrlKey || e.metaKey) {
 					ctx.addSelectionRange(Range.single(offset));
