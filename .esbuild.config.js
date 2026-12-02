@@ -16,6 +16,30 @@ const defineProd = process.argv.includes("--defineProd");
 const testDir = path.join(__dirname, "src", "test");
 
 /**
+ * Escapes characters that are unsafe in generated code even inside a
+ * JSON.stringify'd string literal (line terminators, `<`/`>` and `/`).
+ */
+const escapeUnsafeChars = str =>
+	str.replace(
+		/[<>/\b\f\n\r\t\0\u2028\u2029]/g,
+		ch =>
+			({
+				"<": "\\u003C",
+				">": "\\u003E",
+				"/": "\\u002F",
+				"\b": "\\b",
+				"\f": "\\f",
+				"\n": "\\n",
+				"\r": "\\r",
+				"\t": "\\t",
+				"\0": "\\0",
+				"\u2028": "\\u2028",
+				"\u2029": "\\u2029",
+			})[ch],
+	);
+const toCodeString = value => escapeUnsafeChars(JSON.stringify(value));
+
+/**
  * Resolves `import { testFiles } from "test-files:"` to a module that lazily
  * imports every `*.test.ts` file under src/test, so new test files can't be
  * silently left out of the run.
@@ -33,7 +57,8 @@ const testFilesPlugin = {
 				.filter(f => f.endsWith(".test.ts"))
 				.sort();
 			const entries = files.map(
-				f => `{ file: ${JSON.stringify(`src/test/${f}`)}, load: () => import(${JSON.stringify(`./${f}`)}) }`,
+				f =>
+					`{ file: ${toCodeString(`src/test/${f}`)}, load: () => import(${toCodeString(`./${f}`)}) }`,
 			);
 			return {
 				contents: `export const testFiles = [\n${entries.join(",\n")}\n];`,
