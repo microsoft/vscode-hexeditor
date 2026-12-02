@@ -115,6 +115,30 @@ describe("Saving", () => {
 			expect([...(await fs.readFile(uri.fsPath))]).to.deep.equal(expected);
 		});
 
+		it("keeps the temporary copy of a private file private", async function () {
+			if (process.platform === "win32") {
+				this.skip();
+			}
+			const uri = await getTempFile(new Uint8Array(original));
+			await fs.chmod(uri.fsPath, 0o600);
+			const open = fs.open;
+			const tmpModes: (number | string | undefined)[] = [];
+			fs.open = ((path: string, flags?: string | number, mode?: string | number) => {
+				if (String(path).endsWith(".tmp")) {
+					tmpModes.push(mode);
+				}
+				return open(path, flags, mode);
+			}) as typeof fs.open;
+			try {
+				await insertAndSave(uri);
+			} finally {
+				fs.open = open;
+			}
+			expect(tmpModes).to.deep.equal([0o600]);
+			expect((await fs.stat(uri.fsPath)).mode & 0o777).to.equal(0o600);
+			expect([...(await fs.readFile(uri.fsPath))]).to.deep.equal(expected);
+		});
+
 		it("writes through symlinks instead of replacing them", async function () {
 			if (process.platform === "win32") {
 				this.skip();

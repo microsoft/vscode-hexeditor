@@ -263,9 +263,13 @@ class NativeFileAccessor implements FileAccessor {
 		const targetPath = await fsp.realpath(this.handle.path).catch(() => this.handle.path);
 		// Unique name + O_EXCL so we never truncate or move a user's own file.
 		const tmpName = `${targetPath}.${Math.random().toString(36).slice(2, 10)}.tmp`;
+		const original = await fsp.stat(targetPath).catch(() => undefined);
+		// Only the owner can read the copy until it gets the original's mode, so
+		// saving a private file never exposes its contents, even briefly.
 		const tmp = await fsp.open(
 			tmpName,
 			this.fs.constants.O_WRONLY | this.fs.constants.O_CREAT | this.fs.constants.O_EXCL,
+			original ? 0o600 : 0o666,
 		);
 
 		let renamed = false;
@@ -282,7 +286,6 @@ class NativeFileAccessor implements FileAccessor {
 				}
 
 				// Keep the original permissions, e.g. the executable bit.
-				const original = await fsp.stat(targetPath).catch(() => undefined);
 				if (original) {
 					await tmp.chmod(original.mode);
 				}
