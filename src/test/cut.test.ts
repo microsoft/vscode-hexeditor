@@ -13,6 +13,7 @@ import {
 	ToWebviewMessage,
 } from "../../shared/protocol";
 import { HexDocument } from "../hexDocument";
+import { copyAsFormats } from "../copyAs";
 import { HexEditorProvider } from "../hexEditorProvider";
 import { getTestFileAccessor } from "./util";
 
@@ -63,6 +64,34 @@ describe("HexEditorProvider cut and delete", () => {
 			expect(reply).to.deep.equal({ type: MessageType.DeleteAccepted });
 			expect(await vscode.env.clipboard.readText()).to.equal("01aa03");
 			expect([...(await document.readBufferWithEdits(0, 8))]).to.deep.equal([0, 4, 5, 6, 7]);
+		});
+
+		it("keeps the bytes when they can't be copied to the clipboard", async () => {
+			const document = await makeDocument([0, 1, 2, 3]);
+			// vscode.env.clipboard is frozen, so fail the copy through the format table instead
+			const copyAsHex = copyAsFormats[CopyFormat.Hex];
+			const showErrorMessage = vscode.window.showErrorMessage;
+			const errors: string[] = [];
+			copyAsFormats[CopyFormat.Hex] = () => Promise.reject(new Error("clipboard unavailable"));
+			vscode.window.showErrorMessage = ((message: string) => {
+				errors.push(message);
+				return Promise.resolve(undefined);
+			}) as typeof vscode.window.showErrorMessage;
+			try {
+				const reply = await sendMessage(document, {
+					type: MessageType.RequestDeletes,
+					deletes: [{ start: 1, end: 3 }],
+					copyFormat: CopyFormat.Hex,
+				});
+				expect(reply).to.equal(undefined);
+			} finally {
+				copyAsFormats[CopyFormat.Hex] = copyAsHex;
+				vscode.window.showErrorMessage = showErrorMessage;
+			}
+
+			expect(errors).to.have.lengthOf(1);
+			expect(document.edits).to.have.lengthOf(0);
+			expect([...(await document.readBufferWithEdits(0, 4))]).to.deep.equal([0, 1, 2, 3]);
 		});
 
 		it("cuts a multi-range selection in file order", async () => {

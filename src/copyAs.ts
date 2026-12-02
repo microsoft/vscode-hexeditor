@@ -23,11 +23,11 @@ export const copyAsFormatters: {
 
 /** Copies the bytes to the clipboard in each "Copy As" format. */
 export const copyAsFormats = {} as {
-	[K in CopyFormat]: (buffer: Uint8Array, filename: string) => void;
+	[K in CopyFormat]: (buffer: Uint8Array, filename: string) => Promise<void>;
 };
 for (const format of Object.keys(copyAsFormatters) as CopyFormat[]) {
-	copyAsFormats[format] = (buffer, filename) => {
-		vscode.env.clipboard.writeText(copyAsFormatters[format](buffer, filename));
+	copyAsFormats[format] = async (buffer, filename) => {
+		await vscode.env.clipboard.writeText(copyAsFormatters[format](buffer, filename));
 	};
 }
 

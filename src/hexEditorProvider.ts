@@ -569,7 +569,7 @@ export class HexEditorProvider implements vscode.CustomEditorProvider<HexDocumen
 
 				const filenameWoutExt = getBaseName(document.uri.path);
 
-				copyAsFormats[message.format](flatParts, filenameWoutExt);
+				await copyAsFormats[message.format](flatParts, filenameWoutExt);
 
 				return;
 			}
@@ -589,10 +589,21 @@ export class HexEditorProvider implements vscode.CustomEditorProvider<HexDocumen
 						.map((data, i) => ({ data, start: deletes[i].start }))
 						.sort((a, b) => a.start - b.start)
 						.map(d => d.data);
-					copyAsFormats[message.copyFormat](
-						flattenBuffers(inOrder),
-						getBaseName(document.uri.path),
-					);
+					try {
+						await copyAsFormats[message.copyFormat](
+							flattenBuffers(inOrder),
+							getBaseName(document.uri.path),
+						);
+					} catch (e) {
+						// Keep the bytes if they couldn't be copied, so a failed cut doesn't lose them.
+						vscode.window.showErrorMessage(
+							vscode.l10n.t(
+								"Could not cut the selection because copying it to the clipboard failed: {0}",
+								e instanceof Error ? e.message : String(e),
+							),
+						);
+						return;
+					}
 				}
 				const edits = bytes.map(
 					(e, i): HexDocumentEdit => ({
