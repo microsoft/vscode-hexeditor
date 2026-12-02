@@ -1,8 +1,64 @@
 ## Release Notes
 
+## 1.12.0 - December 1, 2026
+
+### New
+
+- Add a `hexeditor.defaultEditMode` setting to open files in insert or replace mode [#569](https://github.com/microsoft/vscode-hexeditor/issues/569)
+- Add a setting to configure the default "Copy As..." format, thanks to [@Antecer via #540](https://github.com/microsoft/vscode-hexeditor/pull/540)
+- Add select all bytes with Ctrl/Cmd+A [#552](https://github.com/microsoft/vscode-hexeditor/issues/552)
+- Add cut (Ctrl/Cmd+X and the context menu) [#71](https://github.com/microsoft/vscode-hexeditor/issues/71)
+- Add selecting whole rows by clicking or dragging in the offset gutter [#146](https://github.com/microsoft/vscode-hexeditor/issues/146)
+- Add opening Go To Offset from the status bar; Go To Offset is now prefilled with the focused offset [#518](https://github.com/microsoft/vscode-hexeditor/issues/518)
+- Add Cmd+Arrow navigation to the start/end of the row and file on macOS [#128](https://github.com/microsoft/vscode-hexeditor/issues/128)
+- Add "Go To Next/Previous Non-Zero Byte" commands [#576](https://github.com/microsoft/vscode-hexeditor/issues/576)
+- Tone down header colors and highlight the active row's offset [#132](https://github.com/microsoft/vscode-hexeditor/issues/132)
+- Move "Hex Compare Selected" below "Compare Selected" in the explorer context menu, thanks to [@tomilho via #561](https://github.com/microsoft/vscode-hexeditor/pull/561)
+- Restored unsaved changes now warn when the file changed since they were backed up
+- Lower memory use when scrolling through large files: the editor no longer keeps every page it has displayed
+
+### Fixes
+
+- Fix file corruption when saving edits to files on non-`file` schemes, such as in vscode.dev [#585](https://github.com/microsoft/vscode-hexeditor/issues/585)
+- Fix saves that change the file length replacing a neighboring `<name>.tmp` file, dropping file permissions, or replacing symlinks
+- Fix overlapping saves leaving the editor in an inconsistent dirty state, and repeated replacements of the same byte sometimes saving an older value
+- Fix deleting a selection made of several ranges removing the wrong bytes, and undoing such a delete (or a length-changing Replace All) after saving
+- Fix edits made after reverting a previously saved file not appearing
+- Fix Save As leaving the original editor pointing at the new file
+- Fix "Compare Selected in HexEditor" opening a text diff in recent VS Code versions [#607](https://github.com/microsoft/vscode-hexeditor/issues/607)
+- Fix "Overwrite" and "Revert" in the "file changed on disk" prompt acting on the active editor instead of the changed file
+- Fix the editor not refreshing when the file name contains spaces or glob characters [#582](https://github.com/microsoft/vscode-hexeditor/issues/582)
+- Fix the hex editor not closing when its file is deleted [#580](https://github.com/microsoft/vscode-hexeditor/issues/580)
+- Fix files that can't be written, or are on read-only file systems, failing to open instead of opening read-only [#440](https://github.com/microsoft/vscode-hexeditor/issues/440)
+- Fix delete and paste modifying read-only hex editors
+- Fix inserting and deleting bytes in debug memory, where saving those changes always failed
+- Fix 128K debug memory reads when inspecting bytes while debugging [#559](https://github.com/microsoft/vscode-hexeditor/issues/559)
+- Fix the cursor resetting to the start of the file after switching focus [#575](https://github.com/microsoft/vscode-hexeditor/issues/575)
+- Fix decoded text overlapping bytes after changing bytes per row [#578](https://github.com/microsoft/vscode-hexeditor/issues/578), and a stray append cell when decoded text is hidden
+- Fix GUID values in the data inspector [#565](https://github.com/microsoft/vscode-hexeditor/issues/565), thanks in part to [@jogo- via #605](https://github.com/microsoft/vscode-hexeditor/pull/605)
+- Fix Ctrl+F not working when Caps Lock is on, thanks to [@tomilho via #555](https://github.com/microsoft/vscode-hexeditor/pull/555)
+- Fix regex Replace corrupting bytes next to matches that contain non-ASCII bytes, and case-insensitive search matching unrelated non-ASCII bytes
+- Fix a failed search spinning forever, and the find widget searching in the background while closed
+- Fix "Copy As > JSON" producing an object instead of an array of bytes
+- Fix extra bytes appearing past the end of untitled documents and files on non-`file` file systems
+- Fix the gear menu writing every hex editor setting to `settings.json` when one changed
+- Fix the status bar showing hover or selection info from inactive hex editors, and a file handle staying open after closing an editor
+- Fix "Open Active File in Hex Editor" failing when no editor is open
+- Fix files that change on disk right after saving not being reloaded
+- Fix the hover data inspector jumping over the bytes when the hovered byte scrolls out of view, and focus sometimes jumping back to the previously focused byte
+- The read-only warning now hides after 3 seconds
+- Localize more UI strings
+
+### Engineering
+
+- Move the webview to React 19, replace Recoil (no longer maintained) with Jotai, and replace react-popper with floating-ui
+- Update dependencies, including TypeScript 7, ESLint 10, esbuild 0.28 and codicons 0.0.45
+- Harden the webviews' content security nonce, resource roots and message validation
+- Smaller extension package
+- Test suite grows from 25 to 234 tests with coverage reporting, and CI runs on Linux, macOS and Windows with Node 24
+
 ## 1.11.1 - November 2, 2024
 
-- Add a setting to configure the default "Copy As..." format, thanks to [@Antecer via #540](https://github.com/microsoft/vscode-hexeditor/pull/540)
 - Fix a display issue causing a blank editor [@Hexa3333 via #548](https://github.com/microsoft/vscode-hexeditor/pull/548)
 
 ## 1.11.0 - November 1, 2024
