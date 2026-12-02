@@ -28,12 +28,14 @@ function readConfigFromPackageJson(extension: vscode.Extension<any>): {
 }
 
 function reopenWithHexEditor() {
-	const activeTabInput = vscode.window.tabGroups.activeTabGroup.activeTab?.input as {
-		[key: string]: any;
-		uri: vscode.Uri | undefined;
-	};
-	if (activeTabInput.uri) {
-		vscode.commands.executeCommand("vscode.openWith", activeTabInput.uri, "hexEditor.hexedit");
+	const activeTabInput = vscode.window.tabGroups.activeTabGroup.activeTab?.input as
+		{ uri?: unknown } | undefined;
+	return openWithHexEditor(activeTabInput?.uri);
+}
+
+function openWithHexEditor(resource: unknown) {
+	if (resource instanceof vscode.Uri) {
+		return vscode.commands.executeCommand("vscode.openWith", resource, "hexEditor.hexedit");
 	}
 }
 
@@ -119,15 +121,16 @@ export async function activate(context: vscode.ExtensionContext) {
 
 	const compareSelectedCommand = vscode.commands.registerCommand(
 		"hexEditor.compareSelected",
-		async (...args) => {
-			if (args.length !== 2 && !(args[1] instanceof Array)) {
+		async (_clicked: unknown, selected: unknown) => {
+			// The explorer passes the clicked file and then every selected file.
+			if (!Array.isArray(selected) || selected.length !== 2) {
 				return;
 			}
-			const [leftFile, rightFile] = args[1];
+			const [leftFile, rightFile] = selected;
 			if (!(leftFile instanceof vscode.Uri && rightFile instanceof vscode.Uri)) {
 				return;
 			}
-			openCompareSelected(leftFile, rightFile);
+			await openCompareSelected(leftFile, rightFile);
 		},
 	);
 
@@ -139,7 +142,6 @@ export async function activate(context: vscode.ExtensionContext) {
 	context.subscriptions.push(copyAsCommand);
 	context.subscriptions.push(switchEditModeCommand);
 	context.subscriptions.push(openWithCommand);
-	context.subscriptions.push(telemetryReporter);
 	context.subscriptions.push(copyOffsetAsDec, copyOffsetAsHex);
 	context.subscriptions.push(goToNextNonZeroByteCommand, goToPreviousNonZeroByteCommand);
 	context.subscriptions.push(compareSelectedCommand);

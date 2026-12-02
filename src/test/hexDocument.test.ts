@@ -43,6 +43,8 @@ describe("HexDocument", () => {
 		expect((await open(file)).baseAddress).to.equal(0);
 		expect((await open(file.with({ query: "baseAddress=0x1F0" }))).baseAddress).to.equal(0x1f0);
 		expect((await open(file.with({ query: "baseAddress=32" }))).baseAddress).to.equal(32);
+		expect((await open(file.with({ query: "baseAddress=0xZZ" }))).baseAddress).to.equal(0);
+		expect((await open(file.with({ query: "baseAddress=-5" }))).baseAddress).to.equal(0);
 	});
 
 	it("restores unsaved edits from a backup", async () => {
@@ -57,6 +59,48 @@ describe("HexDocument", () => {
 		expect(doc.unsavedEditIndex).to.equal(0);
 		expect(doc.edits).to.deep.equal(edits);
 		expect(await readAllWithEdits(doc)).to.deep.equal([0, 42, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
+	});
+
+	it("flags restored edits that were backed up for a different version of the file", async () => {
+		const file = await getTempFile(original);
+		const doc = await open(file);
+		doc.insert(0, new Uint8Array([42]));
+		const backupUri = await getTempFile();
+		await doc.backup(backupUri);
+
+		const restore = async () => {
+			const restored = await HexDocument.create(
+				file,
+				{ backupId: backupUri.toString(), untitledDocumentData: undefined },
+				telemetry,
+				undefined,
+			);
+			documents.push(restored.document);
+			return restored;
+		};
+		expect((await restore()).isBackupOutdated).to.equal(false);
+
+		await fs.writeFile(file.fsPath, new Uint8Array([9, 9]));
+		const outdated = await restore();
+		expect(outdated.isBackupOutdated).to.equal(true);
+		expect(outdated.document.edits).to.deep.equal(doc.edits);
+	});
+
+	it("opens without the edits of a backup that can't be read", async () => {
+		const backupUri = await getTempFile(new TextEncoder().encode("{ not json"));
+		const showErrorMessage = vscode.window.showErrorMessage;
+		const errors: string[] = [];
+		(vscode.window as { showErrorMessage: unknown }).showErrorMessage = (message: string) => {
+			errors.push(message);
+			return Promise.resolve(undefined);
+		};
+		try {
+			const doc = await open(await getTempFile(original), { backupId: backupUri.toString() });
+			expect(doc.edits).to.deep.equal([]);
+			expect(errors).to.have.lengthOf(1);
+		} finally {
+			vscode.window.showErrorMessage = showErrorMessage;
+		}
 	});
 
 	it("flags large files that can't be read incrementally", async () => {
@@ -123,10 +167,24 @@ describe("HexDocument", () => {
 		doc.insert(10, new Uint8Array([10]));
 		await doc.save();
 		expect(doc.isSynced).to.equal(true);
-		expect(doc.lastSave).to.be.greaterThan(0);
 		expect(Array.from(await fs.readFile(file.fsPath))).to.deep.equal([
 			0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10,
 		]);
+	});
+
+	it("finds each change to its file once, except changes it saved", async () => {
+		const file = await getTempFile(original);
+		const doc = await open(file);
+		// For example, a late change event for the write that created the file.
+		expect(await doc.hasFileChanged()).to.equal(false);
+
+		await fs.writeFile(file.fsPath, new Uint8Array([1, 2, 3]));
+		expect(await doc.hasFileChanged()).to.equal(true);
+		expect(await doc.hasFileChanged()).to.equal(false);
+
+		doc.insert(0, new Uint8Array([9]));
+		await doc.save();
+		expect(await doc.hasFileChanged()).to.equal(false);
 	});
 
 	it("reverts unsaved edits and notifies listeners", async () => {
@@ -150,29 +208,42 @@ describe("HexDocument", () => {
 		const destination = await getTempFile();
 		const backup = await doc.backup(destination);
 		expect(backup.id).to.equal(destination.toString());
-		expect(await new Backup(destination).read()).to.deep.equal([
+		const { edits, file } = await new Backup(destination).read();
+		expect(edits).to.deep.equal([
 			{ op: HexDocumentEditOp.Insert, offset: 0, value: new Uint8Array([2]) },
 		]);
+		expect(file?.size).to.equal(11);
 
 		await backup.delete();
 		await expectMissing(destination.fsPath);
 		await backup.delete(); // deleting twice is fine
 	});
 
-	it("saves as a new file and continues editing that file", async () => {
+	it("saves as a new file without changing the document", async () => {
 		const file = await getTempFile(original);
 		const target = await getTempFile();
 		const doc = await open(file);
 		doc.insert(10, new Uint8Array([10, 11]));
 
 		await doc.saveAs(target);
-		expect(Array.from(await fs.readFile(target.fsPath))).to.deep.equal([
-			0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11,
-		]);
+		const edited = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
+		expect(Array.from(await fs.readFile(target.fsPath))).to.deep.equal(edited);
 		expect(Array.from(await fs.readFile(file.fsPath))).to.deep.equal(Array.from(original));
-		expect(doc.uri.toString()).to.equal(target.toString());
+
+		// VS Code opens the target in a new editor; this document is still for its own file.
+		expect(doc.uri.toString()).to.equal(file.toString());
+		expect(await doc.size()).to.equal(10);
+		expect(await readAllWithEdits(doc)).to.deep.equal(edited);
+	});
+
+	it("saves as the same file", async () => {
+		const file = await getTempFile(original);
+		const doc = await open(file);
+		doc.insert(0, new Uint8Array([42]));
+
+		await doc.saveAs(file);
+		expect(Array.from(await fs.readFile(file.fsPath))).to.deep.equal([42, ...original]);
 		expect(doc.isSynced).to.equal(true);
-		expect(await doc.size()).to.equal(12);
 	});
 
 	it("doesn't save as when cancelled", async () => {

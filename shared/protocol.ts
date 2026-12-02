@@ -27,13 +27,11 @@ export const enum MessageType {
 	//#endregion
 	//#region from webview
 	ReadyRequest,
-	OpenDocument,
 	ReadRangeRequest,
 	MakeEdits,
 	RequestDeletes,
 	SearchRequest,
 	CancelSearch,
-	ClearDataInspector,
 	SetInspectByte,
 	UpdateEditorSettings,
 	DoPaste,
@@ -212,10 +210,6 @@ export type ToWebviewMessage =
 	| DeleteAcceptedMessage
 	| TriggerCopyAsMessage;
 
-export interface OpenDocumentMessage {
-	type: MessageType.OpenDocument;
-}
-
 export interface ReadRangeMessage {
 	type: MessageType.ReadRangeRequest;
 	offset: number;
@@ -240,10 +234,6 @@ export interface SearchRequestMessage {
 
 export interface CancelSearchMessage {
 	type: MessageType.CancelSearch;
-}
-
-export interface ClearDataInspectorMessage {
-	type: MessageType.ClearDataInspector;
 }
 
 export interface SetInspectByteMessage {
@@ -289,12 +279,10 @@ export interface RequestDeletesMessage {
 }
 
 export type FromWebviewMessage =
-	| OpenDocumentMessage
 	| ReadRangeMessage
 	| MakeEditsMessage
 	| SearchRequestMessage
 	| CancelSearchMessage
-	| ClearDataInspectorMessage
 	| SetInspectByteMessage
 	| SetSelectedCountMessage
 	| SetHoveredByteMessage

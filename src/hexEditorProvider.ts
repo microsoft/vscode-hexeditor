@@ -30,7 +30,14 @@ import { disposeAll } from "./dispose";
 import { HexDocument } from "./hexDocument";
 import { HexEditorRegistry } from "./hexEditorRegistry";
 import { ISearchRequest, LiteralSearchRequest, RegexSearchRequest } from "./searchRequest";
-import { flattenBuffers, getBaseName, getCorrectArrayBuffer, randomString } from "./util";
+import {
+	flattenBuffers,
+	getBaseName,
+	getCorrectArrayBuffer,
+	getFileName,
+	randomString,
+	toInlineScriptJson,
+} from "./util";
 
 const defaultEditorSettings: Readonly<IEditorSettings> = {
 	columnWidth: 16,
@@ -42,6 +49,73 @@ const defaultEditorSettings: Readonly<IEditorSettings> = {
 
 const editorSettingsKeys = Object.keys(defaultEditorSettings) as readonly (keyof IEditorSettings)[];
 
+const isEditMessage = (message: FromWebviewMessage) =>
+	message.type === MessageType.MakeEdits ||
+	message.type === MessageType.DoPaste ||
+	message.type === MessageType.RequestDeletes;
+
+const changesLength = (edit: HexDocumentEdit) =>
+	edit.op !== HexDocumentEditOp.Replace || edit.value.length !== edit.previous.length;
+
+const isByteCount = (value: unknown) => Number.isSafeInteger(value) && (value as number) >= 0;
+
+const isByteRange = (start: unknown, end: unknown) =>
+	isByteCount(start) && isByteCount(end) && (start as number) <= (end as number);
+
+/**
+ * Checks the offsets and lengths in a message from the webview, so that a
+ * misbehaving webview can't make the extension host read at negative offsets,
+ * allocate huge buffers, or corrupt the edit timeline.
+ */
+const hasValidOffsets = (message: FromWebviewMessage, pageSize: number): boolean => {
+	switch (message.type) {
+		case MessageType.ReadRangeRequest:
+			// Pages are rounded to whole rows, so they can be a bit larger than the page size.
+			return (
+				isByteCount(message.offset) && isByteCount(message.bytes) && message.bytes <= pageSize * 2
+			);
+		case MessageType.SetInspectByte:
+		case MessageType.DoPaste:
+			return isByteCount(message.offset);
+		case MessageType.DoCopy:
+			return message.selections.every(([from, to]) => isByteRange(from, to));
+		case MessageType.RequestDeletes:
+			return message.deletes.every(d => isByteRange(d.start, d.end));
+		case MessageType.MakeEdits:
+			return message.edits.edits.every(e => isByteCount((e as { offset?: unknown }).offset));
+		default:
+			return true;
+	}
+};
+
+const showLengthChangesUnsupported = () =>
+	vscode.window.showWarningMessage(
+		vscode.l10n.t("Bytes can't be inserted or deleted in this document."),
+	);
+
+const viewType = "hexEditor.hexedit";
+
+/**
+ * Logs an error from working with the document, unless the document closed,
+ * which makes its pending reads fail.
+ */
+const reportError = (document: HexDocument, error: unknown) => {
+	if (!document.isDisposed) {
+		console.error(error);
+	}
+};
+
+/** Finds the tabs of hex editors for the resource. */
+const findTabs = (uri: vscode.Uri) =>
+	vscode.window.tabGroups.all
+		.flatMap(group => group.tabs)
+		.filter(
+			tab =>
+				tab.input instanceof vscode.TabInputCustom &&
+				tab.input.viewType === viewType &&
+				tab.input.uri.toString() === uri.toString(),
+		);
+
 export class HexEditorProvider implements vscode.CustomEditorProvider<HexDocument> {
 	public static register(
 		context: vscode.ExtensionContext,
@@ -50,15 +124,13 @@ export class HexEditorProvider implements vscode.CustomEditorProvider<HexDocumen
 		registry: HexEditorRegistry,
 	): vscode.Disposable {
 		return vscode.window.registerCustomEditorProvider(
-			HexEditorProvider.viewType,
+			viewType,
 			new HexEditorProvider(context, telemetryReporter, dataInspectorView, registry),
 			{
 				supportsMultipleEditorsPerDocument: false,
 			},
 		);
 	}
-
-	private static readonly viewType = "hexEditor.hexedit";
 
 	constructor(
 		private readonly _context: vscode.ExtensionContext,
@@ -74,17 +146,26 @@ export class HexEditorProvider implements vscode.CustomEditorProvider<HexDocumen
 	): Promise<HexDocument> {
 		const diff = this._registry.getDiff(uri);
 
-		const { document, accessor } = await HexDocument.create(
+		const { document, accessor, isBackupOutdated } = await HexDocument.create(
 			uri,
 			openContext,
 			this._telemetryReporter,
 			diff.builder,
 		);
+		if (isBackupOutdated) {
+			this.warnOutdatedBackup(document);
+		}
 		const disposables: vscode.Disposable[] = [];
 		disposables.push(diff);
 		disposables.push(
 			document.onDidRevert(async () => {
-				const replaceFileSize = (await document.size()) ?? null;
+				let replaceFileSize: number | null;
+				try {
+					replaceFileSize = (await document.size()) ?? null;
+				} catch (e) {
+					reportError(document, e);
+					return;
+				}
 				for (const messaging of this._registry.getMessaging(document)) {
 					messaging.sendEvent({
 						type: MessageType.SetEdits,
@@ -106,26 +187,36 @@ export class HexEditorProvider implements vscode.CustomEditorProvider<HexDocumen
 		);
 
 		const overwrite = vscode.l10n.t("Overwrite");
+		const revert = vscode.l10n.t("Revert");
+		let isPrompting = false;
 		const onDidChange = async () => {
+			if (!(await document.hasFileChanged())) {
+				return; // the document saved the file, or already handled this change
+			}
+
 			if (document.isSynced) {
-				// If we executed a save recently the change was probably caused by us
-				// we shouldn't trigger a revert to resync the document as it is already sync
-				const recentlySaved = Date.now() - document.lastSave < 5_000;
-				if (!recentlySaved) {
-					document.revert();
-				}
+				document.revert();
 				return;
 			}
 
-			const message = vscode.l10n.t(
-				"This file has changed on disk, but you have unsaved changes. Saving now will overwrite the file on disk with your changes.",
-			);
-			const revert = vscode.l10n.t("Revert");
-			const selected = await vscode.window.showWarningMessage(message, overwrite, revert);
-			if (selected === overwrite) {
-				vscode.commands.executeCommand("workbench.action.files.save");
-			} else if (selected === revert) {
-				vscode.commands.executeCommand("workbench.action.files.revert");
+			// The prompt reflects the file's latest state, so don't stack more of them.
+			if (isPrompting) {
+				return;
+			}
+			isPrompting = true;
+			try {
+				const message = vscode.l10n.t(
+					"'{0}' has changed on disk, but you have unsaved changes. Saving now will overwrite the file on disk with your changes.",
+					getFileName(document.uri.path),
+				);
+				const selected = await vscode.window.showWarningMessage(message, overwrite, revert);
+				if (selected === overwrite) {
+					await this.runInEditor(document, "workbench.action.files.save");
+				} else if (selected === revert) {
+					await this.revertInEditor(document);
+				}
+			} finally {
+				isPrompting = false;
 			}
 		};
 
@@ -146,17 +237,8 @@ export class HexEditorProvider implements vscode.CustomEditorProvider<HexDocumen
 				return;
 			}
 
-			const uri = document.uri.toString();
-			for (const group of vscode.window.tabGroups.all) {
-				for (const tab of group.tabs) {
-					if (
-						tab.input instanceof vscode.TabInputCustom &&
-						tab.input.viewType === HexEditorProvider.viewType &&
-						tab.input.uri.toString() === uri
-					) {
-						vscode.window.tabGroups.close(tab, true);
-					}
-				}
+			for (const tab of findTabs(document.uri)) {
+				vscode.window.tabGroups.close(tab, true);
 			}
 		};
 
@@ -173,7 +255,11 @@ export class HexEditorProvider implements vscode.CustomEditorProvider<HexDocumen
 		_token: vscode.CancellationToken,
 	): Promise<void> {
 		const messageHandler: ExtensionHostMessageHandler = new MessageHandler(
-			message => this.onMessage(messageHandler, document, message),
+			message =>
+				this.onMessage(messageHandler, document, message).catch(e => {
+					reportError(document, e);
+					return undefined;
+				}),
 			message => webviewPanel.webview.postMessage(message),
 		);
 
@@ -184,6 +270,7 @@ export class HexEditorProvider implements vscode.CustomEditorProvider<HexDocumen
 		// Setup initial content for the webview
 		webviewPanel.webview.options = {
 			enableScripts: true,
+			localResourceRoots: [vscode.Uri.joinPath(this._context.extensionUri, "dist")],
 		};
 		webviewPanel.webview.html = this.getHtmlForWebview(webviewPanel.webview);
 		webviewPanel.webview.onDidReceiveMessage(e => messageHandler.handleMessage(e));
@@ -193,6 +280,57 @@ export class HexEditorProvider implements vscode.CustomEditorProvider<HexDocumen
 		vscode.CustomDocumentEditEvent<HexDocument>
 	>();
 	public readonly onDidChangeCustomDocument = this._onDidChangeCustomDocument.event;
+
+	/**
+	 * Edits restored from a backup are offsets into the file as it was when it
+	 * was backed up, so they may not apply correctly to a file that changed since.
+	 */
+	private async warnOutdatedBackup(document: HexDocument): Promise<void> {
+		const discard = vscode.l10n.t("Discard Changes");
+		const selected = await vscode.window.showWarningMessage(
+			vscode.l10n.t(
+				"'{0}' has changed on disk since its unsaved changes were backed up, so the restored changes may not apply correctly.",
+				getFileName(document.uri.path),
+			),
+			discard,
+		);
+		if (selected === discard) {
+			await this.revertInEditor(document);
+		}
+	}
+
+	/**
+	 * Reverts the document through VS Code, so that it also resets the
+	 * document's dirty state and undo stack. VS Code can only revert the active
+	 * editor, so this shows the document's editor first.
+	 */
+	private revertInEditor(document: HexDocument): Promise<void> {
+		return this.runInEditor(document, "workbench.action.files.revert");
+	}
+
+	/**
+	 * Runs a command that acts on the active editor for the document's hex
+	 * editor. Unlike `workspace.save(uri)`, which force-saves every editor of the
+	 * file (such as a text editor next to the hex editor), this only affects the
+	 * hex editor.
+	 */
+	private async runInEditor(
+		document: HexDocument,
+		command: "workbench.action.files.save" | "workbench.action.files.revert",
+	): Promise<void> {
+		const [tab] = findTabs(document.uri);
+		if (!tab) {
+			return;
+		}
+		await vscode.commands.executeCommand("vscode.openWith", document.uri, viewType, {
+			viewColumn: tab.group.viewColumn,
+			preserveFocus: false,
+		});
+		const [activeTab] = findTabs(document.uri).filter(t => t.isActive && t.group.isActive);
+		if (activeTab) {
+			await vscode.commands.executeCommand(command);
+		}
+	}
 
 	public async saveCustomDocument(
 		document: HexDocument,
@@ -211,6 +349,10 @@ export class HexEditorProvider implements vscode.CustomEditorProvider<HexDocumen
 		destination: vscode.Uri,
 		cancellation: vscode.CancellationToken,
 	): Thenable<void> {
+		// VS Code keeps the editor when saving as its own file, so it must hear about the save.
+		if (destination.toString() === document.uri.toString()) {
+			return this.saveCustomDocument(document, cancellation);
+		}
 		return document.saveAs(destination, cancellation);
 	}
 
@@ -281,6 +423,8 @@ export class HexEditorProvider implements vscode.CustomEditorProvider<HexDocumen
 			showDecodedText: vscode.l10n.t("Show Decoded Text"),
 			bytesPerRow: vscode.l10n.t("Bytes per row"),
 			close: vscode.l10n.t("Close"),
+			dataInspector: vscode.l10n.t("Data Inspector"),
+			endOfFile: vscode.l10n.t("End of File"),
 		};
 
 		return /* html */ `
@@ -298,7 +442,7 @@ export class HexEditorProvider implements vscode.CustomEditorProvider<HexDocumen
 				<meta name="viewport" content="width=device-width, initial-scale=1.0">
 
 				<link href="${styleUri}" rel="stylesheet" />
-				<script nonce="${nonce}">globalThis.LOC_STRINGS=${JSON.stringify(strings)}</script>
+				<script nonce="${nonce}">globalThis.LOC_STRINGS=${toInlineScriptJson(strings)}</script>
 				<script nonce="${nonce}" src="${scriptUri}" defer></script>
 
 				<title>Hex Editor</title>
@@ -326,9 +470,15 @@ export class HexEditorProvider implements vscode.CustomEditorProvider<HexDocumen
 		return settings;
 	}
 
-	private writeEditorSettings(settings: IEditorSettings) {
+	private writeEditorSettings(settings: IEditorSettings): Promise<unknown> {
 		const config = vscode.workspace.getConfiguration("hexeditor");
+		const updates: Thenable<void>[] = [];
 		for (const key of editorSettingsKeys) {
+			// Only write what changed, so unrelated defaults don't get pinned in settings.json.
+			if (config.get(key) === settings[key]) {
+				continue;
+			}
+
 			const existing = config.inspect(key);
 			const target = !existing
 				? vscode.ConfigurationTarget.Global
@@ -337,8 +487,9 @@ export class HexEditorProvider implements vscode.CustomEditorProvider<HexDocumen
 					: existing.workspaceValue !== undefined
 						? vscode.ConfigurationTarget.Workspace
 						: vscode.ConfigurationTarget.Global;
-			config.update(key, settings[key], target);
+			updates.push(config.update(key, settings[key], target));
 		}
+		return Promise.all(updates);
 	}
 
 	private async onMessage(
@@ -346,6 +497,14 @@ export class HexEditorProvider implements vscode.CustomEditorProvider<HexDocumen
 		document: HexDocument,
 		message: FromWebviewMessage,
 	): Promise<undefined | ToWebviewMessage> {
+		if (document.isReadonly && isEditMessage(message)) {
+			return;
+		}
+		if (!hasValidOffsets(message, document.pageSize)) {
+			console.warn("Ignoring a webview message with invalid offsets", message.type);
+			return;
+		}
+
 		switch (message.type) {
 			// If it's a packet request
 			case MessageType.ReadyRequest:
@@ -372,10 +531,25 @@ export class HexEditorProvider implements vscode.CustomEditorProvider<HexDocumen
 			case MessageType.ReadRangeRequest:
 				const data = await document.readBuffer(message.offset, message.bytes);
 				return { type: MessageType.ReadRangeResponse, data: getCorrectArrayBuffer(data) };
-			case MessageType.MakeEdits:
-				this.publishEdit(messaging, document, document.makeEdits(deserializeEdits(message.edits)));
+			case MessageType.MakeEdits: {
+				const edits = deserializeEdits(message.edits);
+				if (!document.supportsLengthChanges && edits.some(changesLength)) {
+					showLengthChangesUnsupported();
+					// The webview applies its edits before sending them, so undo them there.
+					messaging.sendEvent({
+						type: MessageType.SetEdits,
+						edits: serializeEdits(document.edits),
+					});
+					return;
+				}
+				this.publishEdit(messaging, document, document.makeEdits(edits));
 				return;
+			}
 			case MessageType.DoPaste:
+				if (message.mode === PasteMode.Insert && !document.supportsLengthChanges) {
+					showLengthChangesUnsupported();
+					return;
+				}
 				this.publishEdit(
 					messaging,
 					document,
@@ -400,6 +574,10 @@ export class HexEditorProvider implements vscode.CustomEditorProvider<HexDocumen
 				return;
 			}
 			case MessageType.RequestDeletes: {
+				if (!document.supportsLengthChanges) {
+					showLengthChangesUnsupported();
+					return;
+				}
 				// Edits apply one after another, so delete the last range first to
 				// keep the offsets of the earlier ranges valid.
 				const deletes = [...message.deletes].sort((a, b) => b.start - a.start);
@@ -453,9 +631,6 @@ export class HexEditorProvider implements vscode.CustomEditorProvider<HexDocumen
 				}
 				document.searchProvider.start(messaging, request);
 				return;
-			case MessageType.ClearDataInspector:
-				this._dataInspectorView.handleEditorMessage({ method: "reset" });
-				break;
 			case MessageType.SetInspectByte:
 				this._dataInspectorView.handleEditorMessage({
 					method: "update",

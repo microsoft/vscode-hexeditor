@@ -32,6 +32,7 @@ export default class StatusFocus extends Disposable {
 				this.update(doc.selectionState);
 				this.show();
 			} else {
+				this.docChangeListener.value = undefined;
 				this.hide();
 			}
 		};

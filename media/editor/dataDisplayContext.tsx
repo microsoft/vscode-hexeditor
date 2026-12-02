@@ -1,6 +1,5 @@
 import { EventEmitter, IDisposable } from "cockatiel";
-import { createContext, useContext, useEffect, useState } from "react";
-import { SetterOrUpdater } from "recoil";
+import { createContext, SetStateAction, useContext, useEffect, useState } from "react";
 import { HexDocumentEdit } from "../../shared/hexDocumentModel";
 import { MessageType } from "../../shared/protocol";
 import { Range, RangeDirection, getRangeSelectionsFromStack } from "../../shared/util/range";
@@ -234,7 +233,7 @@ export class DisplayContext {
 	}
 
 	constructor(
-		private readonly setEdits: SetterOrUpdater<readonly HexDocumentEdit[]>,
+		private readonly setEdits: (update: SetStateAction<readonly HexDocumentEdit[]>) => void,
 		public readonly isReadonly: boolean,
 	) {
 		registerHandler(MessageType.SetFocusedByte, msg => {

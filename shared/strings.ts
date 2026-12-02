@@ -38,6 +38,8 @@ export interface ILocalizedStrings {
 	showDecodedText: string;
 	bytesPerRow: string;
 	close: string;
+	dataInspector: string;
+	endOfFile: string;
 }
 
 export const placeholder1 = "%1%";
