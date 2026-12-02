@@ -6,7 +6,7 @@ import { expect } from "chai";
 import { promises as fs } from "fs";
 import * as vscode from "vscode";
 import { HexDocumentEditOp, HexDocumentModel } from "../../shared/hexDocumentModel";
-import { accessFile } from "../fileSystemAdaptor";
+import { accessFile, isTransientRenameError } from "../fileSystemAdaptor";
 import { getTempFile, getTestFileAccessor } from "./util";
 
 describe("Saving", () => {
@@ -43,6 +43,16 @@ describe("Saving", () => {
 		expect([...(await fs.readFile(path))]).to.deep.equal([10, 11, 2, 3, 4, 5, 6, 7, 8, 9]);
 	});
 
+	it("only treats lock-related rename errors as transient on Windows", () => {
+		const error = (code: string) => Object.assign(new Error(code), { code });
+		for (const code of ["EPERM", "EACCES", "EBUSY"]) {
+			expect(isTransientRenameError(error(code), "win32")).to.equal(true, code);
+			expect(isTransientRenameError(error(code), "linux")).to.equal(false, code);
+		}
+		expect(isTransientRenameError(error("ENOENT"), "linux")).to.equal(true);
+		expect(isTransientRenameError(error("EXDEV"), "win32")).to.equal(false);
+	});
+
 	describe("with length changes", () => {
 		const insertAndSave = async (uri: vscode.Uri) => {
 			const model = new HexDocumentModel({
@@ -55,6 +65,31 @@ describe("Saving", () => {
 			model.dispose();
 		};
 		const expected = [0, 42, 1, 2, 3, 4, 5, 6, 7, 8, 9];
+
+		it("retries renames that Windows fails while the file is briefly locked", async function () {
+			if (process.platform !== "win32") {
+				this.skip();
+			}
+
+			const uri = await getTempFile(new Uint8Array(original));
+			const rename = fs.rename;
+			let failures = 2;
+			fs.rename = async (from, to) => {
+				if (failures-- > 0) {
+					throw Object.assign(new Error("EPERM: operation not permitted, rename"), {
+						code: "EPERM",
+					});
+				}
+				return rename(from, to);
+			};
+			try {
+				await insertAndSave(uri);
+			} finally {
+				fs.rename = rename;
+			}
+			expect(failures).to.be.lessThan(0);
+			expect([...(await fs.readFile(uri.fsPath))]).to.deep.equal(expected);
+		});
 
 		it("does not clobber an existing <file>.tmp", async () => {
 			const uri = await getTempFile(new Uint8Array(original));

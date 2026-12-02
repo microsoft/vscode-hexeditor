@@ -169,8 +169,25 @@ class FileHandleContainer {
 	}
 }
 
-const retryOnENOENT = retry(
-	handleWhen(e => (e as any).code === "ENOENT"),
+/**
+ * Whether a failed rename is worth retrying. The file might take a moment to
+ * show up on disk after operations flush, and on Windows antivirus scanners
+ * and indexers can briefly hold the target open, failing the rename with
+ * EPERM, EACCES or EBUSY until they let go.
+ */
+export const isTransientRenameError = (
+	error: unknown,
+	platform: string = process.platform,
+): boolean => {
+	const code = (error as NodeJS.ErrnoException | undefined)?.code;
+	return (
+		code === "ENOENT" ||
+		(platform === "win32" && (code === "EPERM" || code === "EACCES" || code === "EBUSY"))
+	);
+};
+
+const retryRename = retry(
+	handleWhen(e => isTransientRenameError(e)),
 	{
 		maxAttempts: 50,
 		backoff: new ConstantBackoff(50),
@@ -275,8 +292,7 @@ class NativeFileAccessor implements FileAccessor {
 
 			await this.handle.borrow(async () => {
 				await this.handle.close();
-				// Retry the rename a few times since the file might take a moment to show up on disk after operations flush.
-				await retryOnENOENT.execute(() => fsp.rename(tmpName, targetPath));
+				await retryRename.execute(() => fsp.rename(tmpName, targetPath));
 			});
 			renamed = true;
 		} finally {
