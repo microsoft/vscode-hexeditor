@@ -7,28 +7,24 @@ const uuidGenerator = () => {
 };
 const uuid = uuidGenerator();
 
-// Initializes our custom editor with diff capabilities
+/** Gets the `hexdiff:` URIs that open the two files in the hex diff editor. */
+export const getCompareUris = (
+	originalFile: vscode.Uri,
+	modifiedFile: vscode.Uri,
+	token = uuid(),
+): [original: vscode.Uri, modified: vscode.Uri] => {
+	const toDiffUri = (file: vscode.Uri, side: "original" | "modified") =>
+		file.with({
+			scheme: "hexdiff",
+			query: formQuery({ ...parseQuery(file.query), side, token }),
+		});
+
+	return [toDiffUri(originalFile, "original"), toDiffUri(modifiedFile, "modified")];
+};
+
+// Initializes our custom editor with diff capabilities. The `hexdiff` scheme is
+// associated with the hex editor for diffs in package.json.
 // @see https://github.com/microsoft/vscode/issues/97683
 // @see https://github.com/microsoft/vscode/issues/138525
-export const openCompareSelected = (originalFile: vscode.Uri, modifiedFile: vscode.Uri) => {
-	const token = uuid();
-	const diffOriginalUri = originalFile.with({
-		scheme: "hexdiff",
-		query: formQuery({
-			...parseQuery(originalFile.query),
-			side: "original",
-			token: token,
-		}),
-	});
-
-	const diffModifiedUri = modifiedFile.with({
-		scheme: "hexdiff",
-		query: formQuery({
-			...parseQuery(originalFile.query),
-			side: "modified",
-			token: token,
-		}),
-	});
-
-	vscode.commands.executeCommand("vscode.diff", diffOriginalUri, diffModifiedUri);
-};
+export const openCompareSelected = (originalFile: vscode.Uri, modifiedFile: vscode.Uri) =>
+	vscode.commands.executeCommand("vscode.diff", ...getCompareUris(originalFile, modifiedFile));

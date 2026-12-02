@@ -322,6 +322,17 @@ describe("HexDocumentModel", () => {
 			await model.save();
 			await assertContents(new Uint8Array([0, 4, 5, 6, 7, 8, 9]));
 		});
+
+		it("undoes dependent edits after saving", async () => {
+			const ref = model.makeEdits([
+				{ op: HexDocumentEditOp.Delete, offset: 5, previous: new Uint8Array([5, 6]) },
+				{ op: HexDocumentEditOp.Delete, offset: 1, previous: new Uint8Array([1, 2]) },
+			]);
+			await assertContents(new Uint8Array([0, 3, 4, 7, 8, 9]));
+			await model.save();
+			ref.undo();
+			await assertContents(new Uint8Array(original));
+		});
 	});
 
 	describe("sizes and sync state", () => {

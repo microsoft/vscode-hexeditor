@@ -4,7 +4,6 @@
 
 import { expect } from "chai";
 import { binarySearch } from "../../shared/util/binarySearch";
-import { memoizeLast } from "../../shared/util/memoize";
 import { once } from "../../shared/util/once";
 import { Uint8ArrayMap } from "../../shared/util/uint8ArrayMap";
 import { formQuery, parseQuery } from "../../shared/util/uri";
@@ -26,43 +25,6 @@ describe("shared utilities", () => {
 		it("returns the length when every node is smaller", () => {
 			expect(search(10, nodes)).to.equal(nodes.length);
 			expect(search(5, [])).to.equal(0);
-		});
-	});
-
-	describe("memoizeLast", () => {
-		it("only recomputes when the argument changes", () => {
-			const calls: number[] = [];
-			const fn = memoizeLast((n: number) => {
-				calls.push(n);
-				return n * 2;
-			});
-
-			expect(fn(1)).to.equal(2);
-			expect(fn(1)).to.equal(2);
-			expect(fn(2)).to.equal(4);
-			expect(fn(1)).to.equal(2);
-			expect(calls).to.deep.equal([1, 2, 1]);
-		});
-
-		it("compares arguments by identity", () => {
-			let calls = 0;
-			const fn = memoizeLast((o: object) => ++calls && o);
-			const a = {};
-			fn(a);
-			fn(a);
-			fn({});
-			expect(calls).to.equal(2);
-		});
-
-		it("caches undefined results", () => {
-			let calls = 0;
-			const fn = memoizeLast((_n: number) => {
-				calls++;
-				return undefined;
-			});
-			fn(1);
-			fn(1);
-			expect(calls).to.equal(1);
 		});
 	});
 

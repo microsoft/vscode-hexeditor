@@ -76,8 +76,7 @@ describe("hex editor (integration)", function () {
 		const uri = await getTempFile(new Uint8Array(contents));
 		await vscode.commands.executeCommand("vscode.openWith", uri, "hexEditor.hexedit");
 		const document: HexDocument = await waitFor(
-			() =>
-				registry.activeDocument?.uri.toString() === uri.toString() && registry.activeDocument,
+			() => registry.activeDocument?.uri.toString() === uri.toString() && registry.activeDocument,
 			"the hex editor to open",
 		);
 		const [messaging] = registry.getMessaging(document);
@@ -309,5 +308,186 @@ describe("hex editor (integration)", function () {
 		restored.dispose();
 
 		await backup.delete();
+	});
+
+	it("reopens the active file in the hex editor", async () => {
+		// There's nothing to reopen without an editor, which used to throw.
+		await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+		await vscode.commands.executeCommand("hexEditor.openFile");
+
+		const uri = await getTempFile(new TextEncoder().encode("hello"));
+		await vscode.window.showTextDocument(uri);
+		await vscode.commands.executeCommand("hexEditor.openFile");
+		await waitFor(
+			() => registry.activeDocument?.uri.toString() === uri.toString(),
+			"the hex editor to open",
+		);
+	});
+
+	describe("when the file changes on disk", () => {
+		const showWarningMessage = vscode.window.showWarningMessage;
+		let prompts: string[];
+		let answer: (items: string[]) => Promise<string | undefined>;
+
+		beforeEach(() => {
+			prompts = [];
+			answer = async () => undefined;
+			(vscode.window as { showWarningMessage: unknown }).showWarningMessage = (
+				message: string,
+				...items: string[]
+			) => {
+				prompts.push(message);
+				return answer(items);
+			};
+		});
+
+		afterEach(() => {
+			vscode.window.showWarningMessage = showWarningMessage;
+		});
+
+		const isDirty = (uri: vscode.Uri) =>
+			vscode.window.tabGroups.all
+				.flatMap(g => g.tabs)
+				.some(
+					t =>
+						t.isDirty &&
+						t.input instanceof vscode.TabInputCustom &&
+						t.input.uri.toString() === uri.toString(),
+				);
+
+		/** Opens the file with its first byte replaced, without saving it. */
+		const openEdited = async (byte: number) => {
+			const editor = await open();
+			await editor.edit([
+				{
+					op: HexDocumentEditOp.Replace,
+					offset: 0,
+					value: new Uint8Array([byte]),
+					previous: new Uint8Array([0]),
+				},
+			]);
+			await waitFor(() => isDirty(editor.uri), "the editor to be dirty");
+			return editor;
+		};
+
+		const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
+		/** Gives file watchers a moment to start. */
+		const watchersStarted = () => sleep(1000);
+
+		it("overwrites the changed file, not the active one", async () => {
+			answer = async ([overwrite]) => overwrite;
+			const changed = await openEdited(0xaa);
+			const active = await openEdited(0xbb);
+			await watchersStarted();
+
+			await fs.writeFile(changed.uri.fsPath, new Uint8Array(10).fill(7));
+			await waitFor(() => !isDirty(changed.uri), "the changed file to be saved");
+			expect(prompts).to.have.lengthOf(1);
+			expect(prompts[0]).to.contain(changed.uri.path.split("/").pop());
+			expect((await changed.onDisk())[0]).to.equal(0xaa);
+			expect(isDirty(active.uri)).to.equal(true);
+			expect(await active.onDisk()).to.deep.equal(original);
+		});
+
+		it("doesn't save other editors of the file when overwriting", async () => {
+			answer = async ([overwrite]) => overwrite;
+			const uri = await getTempFile(new TextEncoder().encode("hello"));
+			await vscode.window.showTextDocument(uri);
+			await vscode.commands.executeCommand(
+				"vscode.openWith",
+				uri,
+				"hexEditor.hexedit",
+				vscode.ViewColumn.Beside,
+			);
+			const document = await waitFor(
+				() => registry.activeDocument?.uri.toString() === uri.toString() && registry.activeDocument,
+				"the hex editor to open",
+			);
+			const [messaging] = registry.getMessaging(document);
+			await messaging.messageHandler({
+				type: MessageType.MakeEdits,
+				edits: serializeEdits([
+					{
+						op: HexDocumentEditOp.Replace,
+						offset: 0,
+						value: new Uint8Array([0x6a]),
+						previous: new Uint8Array([0x68]),
+					},
+				]),
+			});
+			await waitFor(() => isDirty(uri), "the hex editor to be dirty");
+			const textSaves: vscode.Uri[] = [];
+			const listener = vscode.workspace.onWillSaveTextDocument(e => textSaves.push(e.document.uri));
+			try {
+				await watchersStarted();
+				await fs.writeFile(uri.fsPath, "world");
+				await waitFor(() => !isDirty(uri), "the hex editor to be saved");
+				expect(textSaves).to.have.lengthOf(0);
+			} finally {
+				listener.dispose();
+			}
+		});
+
+		it("reverts the changed file, not the active one", async () => {
+			answer = async ([, revert]) => revert;
+			const changed = await openEdited(0xaa);
+			const active = await openEdited(0xbb);
+			await watchersStarted();
+
+			await fs.writeFile(changed.uri.fsPath, new Uint8Array([7, 7, 7]));
+			await waitFor(() => !isDirty(changed.uri), "the changed file to be reverted");
+			expect(await changed.contents()).to.deep.equal([7, 7, 7]);
+			expect(isDirty(active.uri)).to.equal(true);
+			expect(await active.contents()).to.deep.equal([0xbb, ...original.slice(1)]);
+		});
+
+		it("doesn't prompt again while the prompt is open", async () => {
+			let respond!: (item: string | undefined) => void;
+			answer = () => new Promise(r => (respond = r));
+			const changed = await openEdited(0xaa);
+			await watchersStarted();
+
+			await fs.writeFile(changed.uri.fsPath, new Uint8Array([7]));
+			await waitFor(() => prompts.length === 1, "the prompt");
+			await fs.writeFile(changed.uri.fsPath, new Uint8Array([8, 8]));
+			await sleep(1000);
+			expect(prompts).to.have.lengthOf(1);
+			respond(undefined);
+		});
+
+		it("ignores changes made by saving the document", async () => {
+			const editor = await openEdited(0xaa);
+			await watchersStarted();
+
+			await vscode.workspace.save(editor.uri);
+			await editor.edit([
+				{
+					op: HexDocumentEditOp.Replace,
+					offset: 1,
+					value: new Uint8Array([0xbb]),
+					previous: new Uint8Array([1]),
+				},
+			]);
+			await sleep(1500);
+			expect(prompts).to.have.lengthOf(0);
+			expect(editor.sent.map(m => m.type)).not.to.include(MessageType.ReloadFromDisk);
+			expect(await editor.contents()).to.deep.equal([0xaa, 0xbb, ...original.slice(2)]);
+		});
+
+		it("reloads files that change right after saving", async () => {
+			const editor = await openEdited(0xaa);
+			await watchersStarted();
+
+			await vscode.workspace.save(editor.uri);
+			await sleep(500);
+			await fs.writeFile(editor.uri.fsPath, new Uint8Array([5, 5, 5]));
+			// The webview caches what it read, so it must be told to reload.
+			await waitFor(
+				() => editor.sent.some(m => m.type === MessageType.ReloadFromDisk),
+				"the webview to reload",
+			);
+			expect(await editor.contents()).to.deep.equal([5, 5, 5]);
+			expect(prompts).to.have.lengthOf(0);
+		});
 	});
 });

@@ -4,13 +4,21 @@ import { ExtensionHostMessageHandler, MessageType } from "../shared/protocol";
 const addressRe = /^0x[a-f0-9]+$/i;
 const decimalRe = /^[0-9]+$/i;
 
-export const showGoToOffset = (messaging: ExtensionHostMessageHandler): void => {
+export const showGoToOffset = (
+	messaging: ExtensionHostMessageHandler,
+	currentOffset?: number,
+): void => {
 	const input = vscode.window.createInputBox();
-	input.placeholder = "Enter offset to go to";
+	input.placeholder = vscode.l10n.t("Enter offset to go to");
+	if (currentOffset !== undefined) {
+		// Prefilled and selected so the current offset can be copied or typed over.
+		input.value = `0x${currentOffset.toString(16)}`;
+		input.valueSelection = [0, input.value.length];
+	}
 
 	messaging.sendEvent({ type: MessageType.StashDisplayedOffset });
 
-	let lastValue: number | undefined;
+	let lastValue: number | undefined = currentOffset;
 	let accepted = false;
 
 	input.onDidChangeValue(value => {
@@ -39,12 +47,14 @@ export const showGoToOffset = (messaging: ExtensionHostMessageHandler): void => 
 		if (lastValue !== undefined) {
 			messaging.sendEvent({ type: MessageType.SetFocusedByte, offset: lastValue });
 		}
+		input.hide();
 	});
 
 	input.onDidHide(() => {
 		if (!accepted) {
 			messaging.sendEvent({ type: MessageType.PopDisplayedOffset });
 		}
+		input.dispose();
 	});
 
 	input.show();

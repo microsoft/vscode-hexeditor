@@ -1,6 +1,6 @@
 .header {
 	font-weight: bold;
-	color: var(--vscode-editorLineNumber-activeForeground);
+	color: var(--vscode-editorLineNumber-foreground);
 	white-space: nowrap;
 	display: flex;
 	align-items: center;
@@ -11,6 +11,10 @@
 	color: var(--vscode-editorLineNumber-foreground);
 	text-transform: uppercase;
 	line-height: var(--cell-size);
+}
+
+.address-active {
+	color: var(--vscode-editorLineNumber-activeForeground);
 }
 
 .data-cell-group {
@@ -102,6 +106,7 @@
 	position: absolute;
 	top: var(--cell-size);
 	font-weight: normal;
+	color: var(--vscode-editor-foreground);
 	z-index: 2;
 	line-height: var(--cell-size);
 	left: calc(var(--cell-size) / 4);

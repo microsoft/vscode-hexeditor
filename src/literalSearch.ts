@@ -1,13 +1,18 @@
 export const Wildcard = Symbol("Wildcard");
 
-export const identityEquivalency = new Uint8Array(0xff);
-for (let i = 0; i < 0xff; i++) {
+export const identityEquivalency = new Uint8Array(256);
+for (let i = 0; i < 256; i++) {
 	identityEquivalency[i] = i;
 }
 
-export const caseInsensitiveEquivalency = new Uint8Array(0xff);
-for (let i = 0; i < 0xff; i++) {
-	caseInsensitiveEquivalency[i] = String.fromCharCode(i).toUpperCase().charCodeAt(0);
+/**
+ * Folds ASCII letters only. Upper-casing other byte values as latin1 would
+ * equate unrelated bytes, e.g. 0xDF ("ß" -> "SS") with "S", or distinct UTF-8
+ * lead bytes such as 0xE3 and 0xC3.
+ */
+export const caseInsensitiveEquivalency = new Uint8Array(256);
+for (let i = 0; i < 256; i++) {
+	caseInsensitiveEquivalency[i] = i >= 0x61 && i <= 0x7a ? i - 0x20 : i;
 }
 
 /**

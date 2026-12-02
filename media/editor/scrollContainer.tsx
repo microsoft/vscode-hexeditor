@@ -1,5 +1,5 @@
+import { useAtom, useAtomValue } from "jotai";
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { useRecoilState, useRecoilValue } from "recoil";
 import { Range } from "../../shared/util/range";
 import { DataDisplay } from "./dataDisplay";
 import _style from "./scrollContainer.css";
@@ -17,13 +17,13 @@ const style = throwOnUndefinedAccessInDev(_style);
 const loadThreshold = 0.5;
 
 export const ScrollContainer: React.FC = () => {
-	const dimension = useRecoilValue(select.dimensions);
-	const columnWidth = useRecoilValue(select.columnWidth);
-	const fileSize = useRecoilValue(select.fileSize);
-	const { scrollBeyondLastLine } = useRecoilValue(select.codeSettings);
-	const [bounds, setBounds] = useRecoilState(select.scrollBounds);
-	const [offset, setOffset] = useRecoilState(select.offset);
-	const previousOffset = useRef<number>();
+	const dimension = useAtomValue(select.dimensions);
+	const columnWidth = useAtomValue(select.columnWidth);
+	const fileSize = useAtomValue(select.fileSize);
+	const { scrollBeyondLastLine } = useAtomValue(select.codeSettings);
+	const [bounds, setBounds] = useAtom(select.scrollBounds);
+	const [offset, setOffset] = useAtom(select.offset);
+	const previousOffset = useRef<number | undefined>(undefined);
 
 	const [scrollTop, setScrollTop] = useState(0);
 

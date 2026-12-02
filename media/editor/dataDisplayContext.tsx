@@ -1,10 +1,10 @@
 import { EventEmitter, IDisposable } from "cockatiel";
-import { createContext, useContext, useEffect, useState } from "react";
-import { SetterOrUpdater } from "recoil";
+import { createContext, SetStateAction, useContext, useEffect, useState } from "react";
 import { HexDocumentEdit } from "../../shared/hexDocumentModel";
 import { MessageType } from "../../shared/protocol";
 import { Range, RangeDirection, getRangeSelectionsFromStack } from "../../shared/util/range";
 import _style from "./dataDisplayContext.css";
+import { IRowSelection } from "./rowSelection";
 import { getWebviewState, messageHandler, registerHandler, setWebviewState } from "./state";
 import { throwOnUndefinedAccessInDev } from "./util";
 
@@ -64,6 +64,11 @@ export class DisplayContext {
 	 * If the user is currently selecting data, the 'anchor' byte they started from.
 	 */
 	public isSelecting?: number;
+
+	/**
+	 * If the user is currently selecting whole rows by dragging in the offset gutter.
+	 */
+	public rowSelection?: IRowSelection;
 
 	/**
 	 * Handler for when any focus changes.
@@ -228,7 +233,7 @@ export class DisplayContext {
 	}
 
 	constructor(
-		private readonly setEdits: SetterOrUpdater<readonly HexDocumentEdit[]>,
+		private readonly setEdits: (update: SetStateAction<readonly HexDocumentEdit[]>) => void,
 		public readonly isReadonly: boolean,
 	) {
 		registerHandler(MessageType.SetFocusedByte, msg => {

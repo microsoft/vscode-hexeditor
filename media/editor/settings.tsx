@@ -1,6 +1,6 @@
 import SettingsGearIcon from "@vscode/codicons/src/icons/settings-gear.svg";
+import { useAtom } from "jotai";
 import React, { useState } from "react";
-import { useRecoilState } from "recoil";
 import _style from "./settings.css";
 import * as select from "./state";
 import { strings } from "./strings";
@@ -38,7 +38,7 @@ const SettingsContent: React.FC = () => (
 );
 
 const TextCheckbox: React.FC = () => {
-	const [settings, updateSettings] = useRecoilState(select.editorSettings);
+	const [settings, updateSettings] = useAtom(select.editorSettings);
 
 	return (
 		<>
@@ -54,7 +54,7 @@ const TextCheckbox: React.FC = () => {
 };
 
 const ColumnWidth: React.FC = () => {
-	const [settings, updateSettings] = useRecoilState(select.editorSettings);
+	const [settings, updateSettings] = useAtom(select.editorSettings);
 
 	const updateColumnWidth = (evt: React.ChangeEvent<HTMLInputElement>) => {
 		updateSettings(s => {

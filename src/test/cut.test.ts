@@ -1,0 +1,97 @@
+/*---------------------------------------------------------
+ * Copyright (C) Microsoft Corporation. All rights reserved.
+ *--------------------------------------------------------*/
+
+import { expect } from "chai";
+import * as vscode from "vscode";
+import { HexDocumentEditOp, HexDocumentModel } from "../../shared/hexDocumentModel";
+import {
+	CopyFormat,
+	ExtensionHostMessageHandler,
+	FromWebviewMessage,
+	MessageType,
+	ToWebviewMessage,
+} from "../../shared/protocol";
+import { HexDocument } from "../hexDocument";
+import { HexEditorProvider } from "../hexEditorProvider";
+import { getTestFileAccessor } from "./util";
+
+describe("HexEditorProvider cut and delete", () => {
+	const makeDocument = async (content: number[]) =>
+		new HexDocument(
+			new HexDocumentModel({
+				accessor: await getTestFileAccessor(new Uint8Array(content)),
+				isFiniteSize: true,
+				supportsLengthChanges: true,
+			}),
+			false,
+			0,
+		);
+
+	const sendMessage = (document: HexDocument, message: FromWebviewMessage) => {
+		const provider = new HexEditorProvider({} as any, {} as any, {} as any, {} as any);
+		const messaging = { sendEvent: () => {} } as unknown as ExtensionHostMessageHandler;
+		return (provider as any).onMessage(messaging, document, message) as Promise<
+			ToWebviewMessage | undefined
+		>;
+	};
+
+	describe("cut", () => {
+		let previousClipboard: string;
+		before(async () => {
+			previousClipboard = await vscode.env.clipboard.readText();
+		});
+		after(() => vscode.env.clipboard.writeText(previousClipboard));
+
+		it("copies the deleted bytes, including unsaved edits, before deleting them", async () => {
+			const document = await makeDocument([0, 1, 2, 3, 4, 5, 6, 7]);
+			document.makeEdits([
+				{
+					op: HexDocumentEditOp.Replace,
+					offset: 2,
+					previous: new Uint8Array([2]),
+					value: new Uint8Array([0xaa]),
+				},
+			]);
+
+			const reply = await sendMessage(document, {
+				type: MessageType.RequestDeletes,
+				deletes: [{ start: 1, end: 4 }],
+				copyFormat: CopyFormat.Hex,
+			});
+
+			expect(reply).to.deep.equal({ type: MessageType.DeleteAccepted });
+			expect(await vscode.env.clipboard.readText()).to.equal("01aa03");
+			expect([...(await document.readBufferWithEdits(0, 8))]).to.deep.equal([0, 4, 5, 6, 7]);
+		});
+
+		it("cuts a multi-range selection in file order", async () => {
+			const document = await makeDocument([0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
+
+			await sendMessage(document, {
+				type: MessageType.RequestDeletes,
+				deletes: [
+					{ start: 1, end: 3 },
+					{ start: 5, end: 7 },
+				],
+				copyFormat: CopyFormat.Hex,
+			});
+
+			expect(await vscode.env.clipboard.readText()).to.equal("01020506");
+			expect([...(await document.readBufferWithEdits(0, 10))]).to.deep.equal([0, 3, 4, 7, 8, 9]);
+		});
+
+		it("does not touch the clipboard for plain deletes", async () => {
+			await vscode.env.clipboard.writeText("unchanged");
+			const document = await makeDocument([0, 1, 2, 3]);
+
+			await sendMessage(document, {
+				type: MessageType.RequestDeletes,
+				deletes: [{ start: 0, end: 2 }],
+			});
+
+			expect(await vscode.env.clipboard.readText()).to.equal("unchanged");
+			expect([...(await document.readBufferWithEdits(0, 4))]).to.deep.equal([2, 3]);
+		});
+	});
+});
