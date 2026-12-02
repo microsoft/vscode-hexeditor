@@ -1,0 +1,10 @@
+{
+	"all": true,
+	"src": ["src", "shared", "media"],
+	"include": ["src/**", "shared/**", "media/**"],
+	"exclude": ["src/test/**", "**/*.d.ts"],
+	"extension": [".ts", ".tsx"],
+	"exclude-after-remap": true,
+	"reporter": ["text", "text-summary", "html", "lcov", "json-summary"],
+	"reports-dir": "coverage"
+}

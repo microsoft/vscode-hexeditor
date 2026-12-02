@@ -23,6 +23,8 @@ export default class StatusFocus extends Disposable {
 		this.item = this._register(
 			vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 100),
 		);
+		this.item.tooltip = vscode.l10n.t("Go to Offset");
+		this.item.command = "hexEditor.goToOffset";
 
 		const trackDocument = (doc: HexDocument | undefined) => {
 			if (doc) {
@@ -30,6 +32,7 @@ export default class StatusFocus extends Disposable {
 				this.update(doc.selectionState);
 				this.show();
 			} else {
+				this.docChangeListener.value = undefined;
 				this.hide();
 			}
 		};

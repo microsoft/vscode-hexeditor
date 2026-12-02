@@ -9,6 +9,7 @@ src/**
 vsc-extension-quickstart.md
 **/tsconfig.json
 **/.eslintrc.json
+eslint.config.mjs
 **/*.map
 **/*.ts
 .esbuild.config.js
@@ -17,6 +18,5 @@ vsc-extension-quickstart.md
 build
 *.tgz
 *.vsix
-
-# We need the codicon node module included for the fonts + icons to work
-!node_modules/@vscode/codicons/dist
+coverage/**
+.c8rc.json

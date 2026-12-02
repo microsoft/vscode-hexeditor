@@ -65,8 +65,9 @@ export const showSelectBetweenOffsets = async (
 						const offset = validate(text);
 
 						if (offset === undefined) {
-							input.validationMessage =
-								"Offset must be provided as a decimal (12345) or hex (0x12345) address";
+							input.validationMessage = vscode.l10n.t(
+								"Offset must be provided as a decimal (12345) or hex (0x12345) address",
+							);
 						} else {
 							input.validationMessage = "";
 							messaging.sendEvent({ type: MessageType.GoToOffset, offset: offset });

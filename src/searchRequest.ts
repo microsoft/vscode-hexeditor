@@ -116,6 +116,23 @@ export class LiteralSearchRequest implements ISearchRequest {
 const regexSearchWindow = 8 * 1024;
 
 /**
+ * The "ascii" label decodes as windows-1252, which maps every byte to exactly
+ * one UTF-16 code unit, so string indices are byte offsets. This reverses that
+ * mapping to recover the original bytes of a match.
+ */
+const regexByteForCharCode = (() => {
+	const decoded = new TextDecoder("ascii").decode(new Uint8Array(256).map((_, i) => i));
+	const map = new Map<number, number>();
+	for (let i = 0; i < decoded.length; i++) {
+		map.set(decoded.charCodeAt(i), i);
+	}
+	return map;
+})();
+
+const regexMatchToBytes = (match: string) =>
+	Uint8Array.from(match, c => regexByteForCharCode.get(c.charCodeAt(0)) ?? 0);
+
+/**
  * Request that handles searching for text regexes. This works on a window of
  * data and is not an ideal implementation. For instance, a regex could start
  * matching at byte 0 and end matching 10 GB later. For this, we need a
@@ -152,7 +169,6 @@ export class RegexSearchRequest implements ISearchRequest {
 
 		const { re, document } = this;
 		const decoder = new TextDecoder("ascii");
-		const encoder = new TextEncoder();
 		const collector = new ResultsCollector(await document.size(), this.cap);
 
 		for await (const chunk of document.readWithUnsavedEdits(0)) {
@@ -165,9 +181,9 @@ export class RegexSearchRequest implements ISearchRequest {
 
 			let lastReIndex = 0;
 			for (const match of str.matchAll(re)) {
-				const start = strStart + str.slice(0, match.index!).length;
+				const start = strStart + match.index!;
 				const length = match[0].length;
-				collector.push(encoder.encode(match[0]), start, start + length);
+				collector.push(regexMatchToBytes(match[0]), start, start + length);
 				lastReIndex = match.index! + match[0].length;
 			}
 

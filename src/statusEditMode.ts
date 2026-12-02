@@ -23,15 +23,19 @@ export default class StatusEditMode extends Disposable {
 		this.item = this._register(
 			vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 99),
 		);
-		this.item.tooltip = vscode.l10n.t("Switch Edit Mode");
-		this.item.command = "hexEditor.switchEditMode";
 
 		const trackDocument = (doc: HexDocument | undefined) => {
 			if (doc) {
 				this.docChangeListener.value = doc.onDidChangeEditMode(e => this.update(e));
+				// Documents that can't change length are always in replace mode.
+				this.item.command = doc.supportsLengthChanges ? "hexEditor.switchEditMode" : undefined;
+				this.item.tooltip = doc.supportsLengthChanges
+					? vscode.l10n.t("Switch Edit Mode")
+					: vscode.l10n.t("Bytes can't be inserted or deleted in this document.");
 				this.update(doc.editMode);
 				this.show();
 			} else {
+				this.docChangeListener.value = undefined;
 				this.hide();
 			}
 		};

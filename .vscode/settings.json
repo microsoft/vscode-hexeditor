@@ -9,7 +9,8 @@
 	},
 	// Turn off tsc task auto detection since we have the necessary tasks as npm scripts
 	"typescript.tsc.autoDetect": "off",
-	"typescript.tsdk": "node_modules\\typescript\\lib",
+	// TypeScript 7 (`tsc`) has no language service API yet; use the TypeScript 6 install behind the `typescript` alias
+	"typescript.tsdk": "node_modules\\@typescript\\old\\lib",
 	"files.eol": "\n",
 	"typescript.preferences.quoteStyle": "double",
 	"editor.formatOnSave": true,

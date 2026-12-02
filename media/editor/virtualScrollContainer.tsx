@@ -14,14 +14,16 @@ const style = throwOnUndefinedAccessInDev(_style);
  * scrollHeight but rather a scrollStart and scrollEnd (given in px). This is
  * used for dynamically expanding scroll bounds while keeping the position.
  */
-export const VirtualScrollContainer: React.FC<{
-	className?: string;
-	scrollStart: number;
-	scrollEnd: number;
-	scrollTop: number;
-	minHandleHeight?: number;
-	onScroll(top: number): void;
-}> = ({
+export const VirtualScrollContainer: React.FC<
+	React.PropsWithChildren<{
+		className?: string;
+		scrollStart: number;
+		scrollEnd: number;
+		scrollTop: number;
+		minHandleHeight?: number;
+		onScroll(top: number): void;
+	}>
+> = ({
 	className,
 	children,
 	scrollStart,

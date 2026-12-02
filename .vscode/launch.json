@@ -41,9 +41,10 @@
 			"runtimeExecutable": "${execPath}",
 			"args": [
 				"--extensionDevelopmentPath=${workspaceFolder}",
-				"--extensionTestsPath=${workspaceFolder}/dist/test.js"
+				"--extensionTestsPath=${workspaceFolder}/out/test.js"
 			],
-			"outFiles": ["${workspaceFolder}/dist/**/*.js"]
+			"outFiles": ["${workspaceFolder}/dist/**/*.js", "${workspaceFolder}/out/**/*.js"],
+			"preLaunchTask": "npm: compile"
 		}
 	]
 }
