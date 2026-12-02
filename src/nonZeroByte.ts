@@ -6,8 +6,6 @@ import { MessageType } from "../shared/protocol";
 import { HexDocument } from "./hexDocument";
 import { HexEditorRegistry } from "./hexEditorRegistry";
 
-const backwardsChunkSize = 128 * 1024;
-
 const indexOfNonZero = (chunk: Uint8Array, fromEnd: boolean): number => {
 	if (fromEnd) {
 		for (let i = chunk.length - 1; i >= 0; i--) {
@@ -31,7 +29,8 @@ export const findNextNonZeroByte = async (
 	from: number,
 ): Promise<number | undefined> => {
 	let offset = from;
-	for await (const chunk of document.readWithUnsavedEdits(from)) {
+	// Page-sized reads, since large reads are expensive for sources like debug memory (#559).
+	for await (const chunk of document.readWithUnsavedEdits(from, document.pageSize)) {
 		const index = indexOfNonZero(chunk, false);
 		if (index !== -1) {
 			return offset + index;
@@ -47,7 +46,7 @@ export const findPreviousNonZeroByte = async (
 	from: number,
 ): Promise<number | undefined> => {
 	for (let end = from + 1; end > 0; ) {
-		const start = Math.max(0, end - backwardsChunkSize);
+		const start = Math.max(0, end - document.pageSize);
 		const index = indexOfNonZero(await document.readBufferWithEdits(start, end - start), true);
 		if (index !== -1) {
 			return start + index;

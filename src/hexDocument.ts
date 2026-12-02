@@ -196,8 +196,11 @@ export class HexDocument extends Disposable implements vscode.CustomDocument {
 	 * Reads data including unsaved edits from the model, returning an iterable
 	 * of Uint8Array chunks.
 	 */
-	public readWithUnsavedEdits(offset: number): AsyncIterableIterator<Uint8Array> {
-		return this.model.readWithUnsavedEdits(offset);
+	public readWithUnsavedEdits(
+		offset: number,
+		chunkSize?: number,
+	): AsyncIterableIterator<Uint8Array> {
+		return this.model.readWithUnsavedEdits(offset, chunkSize);
 	}
 
 	/**

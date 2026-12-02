@@ -3,6 +3,8 @@
  *--------------------------------------------------------*/
 
 import { expect } from "chai";
+import * as vscode from "vscode";
+import { FileAccessor } from "../../shared/fileAccessor";
 import { HexDocumentEditOp, HexDocumentModel } from "../../shared/hexDocumentModel";
 import { HexDocument } from "../hexDocument";
 import { findNextNonZeroByte, findPreviousNonZeroByte } from "../nonZeroByte";
@@ -62,5 +64,38 @@ describe("non-zero byte search", () => {
 		]);
 		expect(await findNextNonZeroByte(document, 0)).to.equal(150_000);
 		expect(await findPreviousNonZeroByte(document, size)).to.equal(150_000);
+	});
+
+	it("reads no more than a page at a time (#559)", async () => {
+		const readSizes: number[] = [];
+		const content = new Uint8Array(64 * 1024);
+		content[40_000] = 1;
+		// Simulates debug memory, which prefers small pages
+		const accessor: FileAccessor = {
+			uri: "vscode-debug-memory:/session/ref/memory.bin",
+			pageSize: 4096,
+			supportsIncremetalAccess: true,
+			watch: () => new vscode.Disposable(() => {}),
+			getSize: async () => content.length,
+			read: async (offset, target) => {
+				readSizes.push(target.byteLength);
+				const bytes = content.subarray(offset, offset + target.byteLength);
+				target.set(bytes);
+				return bytes.length;
+			},
+			writeBulk: async () => {},
+			writeStream: async () => {},
+			dispose: () => {},
+		};
+		const document = new HexDocument(
+			new HexDocumentModel({ accessor, isFiniteSize: true, supportsLengthChanges: false }),
+			false,
+			0,
+		);
+
+		expect(await findNextNonZeroByte(document, 0)).to.equal(40_000);
+		expect(await findPreviousNonZeroByte(document, content.length - 1)).to.equal(40_000);
+		expect(Math.max(...readSizes)).to.be.at.most(4096);
+		document.dispose();
 	});
 });
