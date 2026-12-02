@@ -13,7 +13,7 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  build:
+  test:
     name: ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
@@ -69,3 +69,19 @@ jobs:
             coverage/
             !coverage/tmp/
           retention-days: 14
+
+  # The single check that branch protection requires, so the OS and Node
+  # versions above can change without editing the protection rule.
+  build:
+    needs: test
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Check that every test job passed
+        env:
+          RESULT: ${{ needs.test.result }}
+        run: |
+          echo "test jobs: $RESULT"
+          test "$RESULT" = "success"
