@@ -424,6 +424,7 @@ export class HexEditorProvider implements vscode.CustomEditorProvider<HexDocumen
 			cancelSearch: vscode.l10n.t("Cancel Search"),
 			previousMatch: vscode.l10n.t("Previous Match"),
 			nextMatch: vscode.l10n.t("Next Match"),
+			historyHint: vscode.l10n.t("{0} (⇅ for history)", placeholder1),
 			closeWidget: vscode.l10n.t("Close Widget (Esc)"),
 			replaceAllMatches: vscode.l10n.t("Replace All Matches"),
 			replaceSelectedMatch: vscode.l10n.t("Replace Selected Match"),

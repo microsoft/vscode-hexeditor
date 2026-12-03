@@ -107,9 +107,59 @@
 	left: 50%;
 }
 
+/*
+ * Search matches are painted over the background of the byte, such as the
+ * hover or a diff decorator, but under the selection. The theme's borders
+ * (set by high contrast themes) frame each match.
+ */
+.data-cell-find-match {
+	--find-match-border: var(--vscode-editor-findMatchHighlightBorder);
+	--find-match-border-width: 1px;
+	background-image: linear-gradient(
+		var(--vscode-editor-findMatchHighlightBackground),
+		var(--vscode-editor-findMatchHighlightBackground)
+	);
+}
+
+.data-cell-current-find-match {
+	--find-match-border: var(--vscode-editor-findMatchBorder);
+	--find-match-border-width: 2px;
+	background-image: linear-gradient(
+		var(--vscode-editor-findMatchBackground),
+		var(--vscode-editor-findMatchBackground)
+	);
+}
+
+.data-cell-find-match,
+.data-cell-current-find-match {
+	--find-match-left: 0px;
+	--find-match-right: 0px;
+	box-shadow:
+		inset 0 var(--find-match-border-width) var(--find-match-border),
+		inset 0 calc(-1 * var(--find-match-border-width)) var(--find-match-border),
+		inset var(--find-match-left) 0 var(--find-match-border),
+		inset calc(-1 * var(--find-match-right)) 0 var(--find-match-border);
+}
+
+.data-cell-find-match-start {
+	--find-match-left: var(--find-match-border-width);
+}
+
+.data-cell-find-match-end {
+	--find-match-right: var(--find-match-border-width);
+}
+
 .data-cell-selected {
 	background: var(--vscode-editor-selectionBackground);
 	color: var(--vscode-editor-selectionForeground);
+}
+
+/*
+ * The selection hides the background of the current match, which is selected
+ * when the find widget goes to it, so frame it to keep it apart from the others.
+ */
+.data-cell-selected.data-cell-current-find-match {
+	--find-match-border: var(--vscode-editor-findMatchBorder, var(--vscode-editor-findMatchBackground));
 }
 
 .data-cell-selected-hovered {
@@ -118,7 +168,7 @@
 }
 
 .data-cell-unsaved {
-	background: var(--vscode-minimapGutter-modifiedBackground);
+	background-color: var(--vscode-minimapGutter-modifiedBackground);
 }
 
 .data-display {
