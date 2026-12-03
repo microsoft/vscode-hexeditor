@@ -66,43 +66,12 @@ export const enum InspectorLocation {
 /** Most bytes per row, matching the maximum of the `hexeditor.columnWidth` setting. */
 export const maxColumnWidth = 512;
 
-export const enum ColorScheme {
-	Default = "default",
-    RainbowDark = "rainbow",
-    RainbowLight = "rainbowLight",
-    CategoriesDark = "categories",
-    CategoriesLight = "categoriesLight",
-	Gradient = "gradient"
-}
-
-export const enum NonPrintableAsciiStyleCharacter {
-	Dot = "dot",
-	Middot = "middot",
-	Bullet = "bullet",
-	Cross = "cross",
-	Symbol = "symbol",
-	Braille = "braille"
-}
-
-export const enum PrintableAsciiStyleCharacter {
-	Ascii = "ascii",
-	Braille = "braille"
-}
-
-export const enum NonAsciiStyleCharacter {
-	Dot = "dot",
-	Middot = "middot",
-	Bullet = "bullet",
-	Cross = "cross",
-	Braille = "braille"
-}
-
-export interface IStyleSettings {
-	byteColorScheme: ColorScheme;
-	decodedTextColorScheme: ColorScheme;
-	nonPrintableAsciiCharacter: NonPrintableAsciiStyleCharacter;
-	printableAsciiCharacter: PrintableAsciiStyleCharacter;
-	nonAsciiCharacter: NonAsciiStyleCharacter;
+/** How bytes are colored by their value, from the `hexeditor.byteColors` setting. */
+export const enum ByteColors {
+	None = "none",
+	DimZeros = "dimZeros",
+	Categories = "categories",
+	Rainbow = "rainbow",
 }
 
 export interface IEditorSettings {
@@ -111,7 +80,7 @@ export interface IEditorSettings {
 	columnWidth: number;
 	inspectorType: InspectorLocation;
 	defaultEndianness: Endianness;
-	style: IStyleSettings;
+	byteColors: ByteColors;
 }
 
 export interface ICodeSettings {

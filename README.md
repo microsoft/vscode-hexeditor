@@ -30,6 +30,10 @@ The hex editor can be set as the default editor for certain file types by using 
 
 By default, typing in the hex editor inserts new bytes before the focused byte. To overwrite bytes instead, press <kbd>Insert</kbd>, click the edit mode in the status bar, or run "Hex Editor: Switch Edit Mode". The mode new editors open in can be changed with the `hexeditor.defaultEditMode` setting.
 
+## Colors and Decoded Text
+
+To make patterns in the data easier to spot, the `hexeditor.byteColors` setting colors bytes by their value, in both the hex and the decoded text. It can dim zero bytes (`dimZeros`), color bytes by category (`categories`: printable ASCII, other ASCII, and non-ASCII), or give bytes a color for each first hex digit (`rainbow`). The colors follow the color theme.
+
 ## Configuring the Data Inspector
 
 By default, the data inspector is shown just to the right of the data grid (or decoded text if enabled), but it can be configured (via the `hexeditor.inspectorType` setting) to instead show up while hovering over a data cell.

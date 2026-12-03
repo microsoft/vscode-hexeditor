@@ -12,6 +12,7 @@
 - Add opening Go To Offset from the status bar; Go To Offset is now prefilled with the focused offset [#518](https://github.com/microsoft/vscode-hexeditor/issues/518)
 - Add Cmd+Arrow navigation to the start/end of the row and file on macOS [#128](https://github.com/microsoft/vscode-hexeditor/issues/128)
 - Add "Go To Next/Previous Non-Zero Byte" commands [#576](https://github.com/microsoft/vscode-hexeditor/issues/576)
+- Add coloring bytes by their value with the `hexeditor.byteColors` setting, including just dimming zero bytes [#279](https://github.com/microsoft/vscode-hexeditor/issues/279) [#419](https://github.com/microsoft/vscode-hexeditor/issues/419), thanks to [@theNestruo via #603](https://github.com/microsoft/vscode-hexeditor/pull/603)
 - Tone down header colors and highlight the active row's offset [#132](https://github.com/microsoft/vscode-hexeditor/issues/132)
 - Move "Hex Compare Selected" below "Compare Selected" in the explorer context menu, thanks to [@tomilho via #561](https://github.com/microsoft/vscode-hexeditor/pull/561)
 - Restored unsaved changes now warn when the file changed since they were backed up

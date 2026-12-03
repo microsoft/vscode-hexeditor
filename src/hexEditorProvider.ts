@@ -9,7 +9,7 @@ import {
 	HexDocumentEditReference,
 } from "../shared/hexDocumentModel";
 import {
-	ColorScheme,
+	ByteColors,
 	CopyFormat,
 	dataInspectorLookahead,
 	Endianness,
@@ -18,14 +18,10 @@ import {
 	ICodeSettings,
 	IEditorSettings,
 	InspectorLocation,
-	IStyleSettings,
 	MessageHandler,
 	MessageType,
-	NonAsciiStyleCharacter,
-	NonPrintableAsciiStyleCharacter,
 	PasteMode,
-	PrintableAsciiStyleCharacter,
-	ToWebviewMessage
+	ToWebviewMessage,
 } from "../shared/protocol";
 import { deserializeEdits, serializeEdits } from "../shared/serialization";
 import { ILocalizedStrings, placeholder1 } from "../shared/strings";
@@ -44,21 +40,13 @@ import {
 	toInlineScriptJson,
 } from "./util";
 
-const defaultStyleSettings: Readonly<IStyleSettings> = {
-	byteColorScheme: ColorScheme.Default,
-	decodedTextColorScheme: ColorScheme.Default,
-	nonPrintableAsciiCharacter: NonPrintableAsciiStyleCharacter.Dot,
-	printableAsciiCharacter: PrintableAsciiStyleCharacter.Ascii,
-	nonAsciiCharacter: NonAsciiStyleCharacter.Dot
-};
-
 const defaultEditorSettings: Readonly<IEditorSettings> = {
 	columnWidth: 16,
 	copyType: CopyFormat.HexOctets,
 	showDecodedText: true,
 	defaultEndianness: Endianness.Little,
-	style: defaultStyleSettings,
 	inspectorType: InspectorLocation.Aside,
+	byteColors: ByteColors.None,
 };
 
 const editorSettingsKeys = Object.keys(defaultEditorSettings) as readonly (keyof IEditorSettings)[];

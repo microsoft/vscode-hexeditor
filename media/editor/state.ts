@@ -266,6 +266,8 @@ export const copyType = atom(get => get(editorSettings).copyType);
 
 export const showDecodedText = atom(get => get(editorSettings).showDecodedText);
 
+export const byteColors = atom(get => get(editorSettings).byteColors);
+
 // Atom used to invalidate data when a reload is requested.
 const reloadGeneration = atom(0);
 
