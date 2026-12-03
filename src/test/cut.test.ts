@@ -65,15 +65,45 @@ describe("HexEditorProvider clipboard and delete", () => {
 
 			expect(await vscode.env.clipboard.readText()).to.equal("aa00ff0203");
 		});
+
+		it("copies a hex dump with the offsets of each selected range", async () => {
+			const document = await makeDocument(Array.from({ length: 0x20 }, (_, i) => i + 0x30));
+
+			await sendMessage(document, {
+				type: MessageType.DoCopy,
+				selections: [
+					[0x12, 0x14],
+					[1, 3],
+				],
+				format: CopyFormat.HexDump,
+			});
+
+			const eol = process.platform === "win32" ? "\r\n" : "\n";
+			expect(await vscode.env.clipboard.readText()).to.equal(
+				[
+					"00000001  31 32                                             |12|",
+					"00000003",
+					"",
+					"00000012  42 43                                             |BC|",
+					"00000014",
+					"",
+				].join(eol),
+			);
+		});
 	});
 
 	describe("paste", () => {
-		const copy = async (content: number[], from: number, to: number) => {
+		const copy = async (
+			content: number[],
+			from: number,
+			to: number,
+			format = CopyFormat.HexOctets,
+		) => {
 			const source = await makeDocument(content);
 			await sendMessage(source, {
 				type: MessageType.DoCopy,
 				selections: [[from, to]],
-				format: CopyFormat.HexOctets,
+				format,
 			});
 			return vscode.env.clipboard.readText();
 		};
@@ -101,6 +131,23 @@ describe("HexEditorProvider clipboard and delete", () => {
 			});
 			expect([...(await document.readBufferWithEdits(0, 8))]).to.deep.equal([
 				0, 0xad, 0xbe, 1, 0xad, 0xbe,
+			]);
+		});
+
+		it("pastes a hex dump copied from a hex editor as its bytes", async () => {
+			const text = await copy([0xde, 0xad, 0xbe, 0xef], 1, 3, CopyFormat.HexDump);
+			const document = await makeDocument([0, 1, 2, 3]);
+
+			const reply = await sendMessage(document, {
+				type: MessageType.RequestPaste,
+				offset: 1,
+				text,
+				mode: PasteMode.Insert,
+			});
+
+			expect(reply).to.deep.equal({ type: MessageType.PasteResult, pasted: true });
+			expect([...(await document.readBufferWithEdits(0, 8))]).to.deep.equal([
+				0, 0xad, 0xbe, 1, 2, 3,
 			]);
 		});
 
