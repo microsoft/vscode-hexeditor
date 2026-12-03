@@ -7,7 +7,11 @@ import { promises as fs } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
 import * as vscode from "vscode";
-import { MessageType, ReadyResponseMessage } from "../../shared/protocol";
+import {
+	GoToDifferenceResponseMessage,
+	MessageType,
+	ReadyResponseMessage,
+} from "../../shared/protocol";
 import { parseQuery } from "../../shared/util/uri";
 import { getCompareUris } from "../compareSelected";
 import type { HexDocument } from "../hexDocument";
@@ -175,6 +179,37 @@ describe("Compare Selected", function () {
 			await waitFor(() => original.selectionState.focused === deleteAt);
 			await vscode.commands.executeCommand("hexEditor.copyOffsetAsHex");
 			expect(await vscode.env.clipboard.readText()).to.equal(deleteAt.toString(16).toUpperCase());
+		});
+
+		it("goes to the next and previous difference, wrapping around", async () => {
+			const { original, modified } = await openDiff();
+			await waitFor(() => registry.activeDocument === modified);
+			const go = (direction: "Next" | "Previous") =>
+				vscode.commands.executeCommand<GoToDifferenceResponseMessage | undefined>(
+					`hexEditor.goTo${direction}Difference`,
+				);
+			const selection = (doc: HexDocument) => {
+				const { selected, focused } = doc.selectionState;
+				return { selected, focused };
+			};
+
+			// The modified side has the 4 inserted bytes, then padding for the deleted ones.
+			expect(await go("Next")).to.include({ index: 0, count: 2 });
+			await waitFor(() => modified.selectionState.focused === insertAt);
+			expect(selection(modified)).to.deep.equal({ selected: 4, focused: insertAt });
+
+			expect(await go("Next")).to.include({ index: 1, count: 2 });
+			await waitFor(() => modified.selectionState.focused === undefined);
+			expect(selection(modified)).to.deep.equal({ selected: 0, focused: undefined });
+
+			expect(await go("Next")).to.include({ index: 0 });
+			expect(await go("Previous")).to.include({ index: 1 });
+
+			// The original side has the deleted bytes, which are displayed after the padding.
+			await messagingFor(original).messageHandler({ type: MessageType.EditorFocused });
+			expect(await go("Previous")).to.include({ index: 1 });
+			await waitFor(() => original.selectionState.focused === deleteAt);
+			expect(selection(original)).to.deep.equal({ selected: 2, focused: deleteAt });
 		});
 	});
 

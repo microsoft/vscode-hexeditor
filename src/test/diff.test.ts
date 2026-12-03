@@ -5,7 +5,13 @@
 import { expect } from "chai";
 import * as vscode from "vscode";
 import { HexDecorator, HexDecoratorType } from "../../shared/decorators";
-import { DisplayOffsetMap, toDisplayOffsets, toFileOffsets } from "../../shared/diffOffsets";
+import {
+	DisplayOffsetMap,
+	findDifference,
+	getDifferences,
+	toDisplayOffsets,
+	toFileOffsets,
+} from "../../shared/diffOffsets";
 import { DiffExtensionHostMessageHandler } from "../../shared/diffWorkerProtocol";
 import { HexDiffModel } from "../../shared/hexDiffModel";
 import { HexDocumentModel } from "../../shared/hexDocumentModel";
@@ -218,6 +224,43 @@ describe("diff", () => {
 				type: MessageType.SearchProgress,
 				data: { progress: 1, results: [{ from: 1, to: 7, previous }] },
 			});
+		});
+	});
+
+	describe("differences", () => {
+		const range = (start: number, end: number) => ({ start, end });
+		const differences = getDifferences([
+			{ type: Delete, range: range(10, 12) },
+			{ type: Empty, range: range(12, 15) },
+			{ type: Empty, range: range(2, 4) },
+			{ type: Insert, range: range(20, 21) },
+			{ type: Delete, range: range(21, 21) },
+		]);
+
+		it("are runs of adjacent changed or padding bytes, in order", () => {
+			expect(differences.map(d => [d.start, d.end])).to.deep.equal([
+				[2, 4],
+				[10, 15],
+				[20, 21],
+			]);
+			expect(getDifferences([])).to.deep.equal([]);
+		});
+
+		it("go to the next difference starting after the offset, wrapping around", () => {
+			expect(
+				[0, 1, 2, 9, 10, 14, 19, 20, 30].map(i => findDifference(differences, i, 1)),
+			).to.deep.equal([0, 0, 1, 1, 2, 2, 2, 0, 0]);
+		});
+
+		it("go to the previous difference starting before the offset, wrapping around", () => {
+			expect(
+				[0, 2, 3, 10, 11, 20, 21, 30].map(i => findDifference(differences, i, -1)),
+			).to.deep.equal([2, 2, 0, 0, 1, 1, 2, 2]);
+		});
+
+		it("can't be gone to if there are none", () => {
+			expect(findDifference([], 0, 1)).to.equal(undefined);
+			expect(findDifference([], 0, -1)).to.equal(undefined);
 		});
 	});
 

@@ -7,6 +7,7 @@ import { HexDocumentEditOp } from "../shared/hexDocumentModel";
 import { openCompareSelected } from "./compareSelected";
 import { copyAs } from "./copyAs";
 import { DataInspectorView } from "./dataInspectorView";
+import { goToDifference } from "./diffNavigation";
 import { showGoToOffset } from "./goToOffset";
 import { HexDiffFSProvider } from "./hexDiffFS";
 import { HexEditorProvider } from "./hexEditorProvider";
@@ -119,6 +120,15 @@ export async function activate(context: vscode.ExtensionContext) {
 		() => goToNonZeroByte(registry, "previous"),
 	);
 
+	const goToNextDifferenceCommand = vscode.commands.registerCommand(
+		"hexEditor.goToNextDifference",
+		(resource?: unknown) => goToDifference(registry, 1, resource),
+	);
+	const goToPreviousDifferenceCommand = vscode.commands.registerCommand(
+		"hexEditor.goToPreviousDifference",
+		(resource?: unknown) => goToDifference(registry, -1, resource),
+	);
+
 	const compareSelectedCommand = vscode.commands.registerCommand(
 		"hexEditor.compareSelected",
 		async (_clicked: unknown, selected: unknown) => {
@@ -144,6 +154,7 @@ export async function activate(context: vscode.ExtensionContext) {
 	context.subscriptions.push(openWithCommand);
 	context.subscriptions.push(copyOffsetAsDec, copyOffsetAsHex);
 	context.subscriptions.push(goToNextNonZeroByteCommand, goToPreviousNonZeroByteCommand);
+	context.subscriptions.push(goToNextDifferenceCommand, goToPreviousDifferenceCommand);
 	context.subscriptions.push(compareSelectedCommand);
 	context.subscriptions.push(
 		vscode.workspace.registerFileSystemProvider("hexdiff", new HexDiffFSProvider(), {

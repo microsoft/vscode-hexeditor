@@ -25,6 +25,7 @@ export const enum MessageType {
 	DeleteAccepted,
 	TriggerCopyAs,
 	PasteResult,
+	GoToDifferenceRequest,
 	//#endregion
 	//#region from webview
 	ReadyRequest,
@@ -39,6 +40,7 @@ export const enum MessageType {
 	DoCopy,
 	RequestPaste,
 	EditorFocused,
+	GoToDifferenceResponse,
 	//#endregion
 }
 
@@ -202,6 +204,12 @@ export interface TriggerCopyAsMessage {
 	format: CopyFormat;
 }
 
+/** Selects and reveals the next or previous difference in the diff view. */
+export interface GoToDifferenceRequestMessage {
+	type: MessageType.GoToDifferenceRequest;
+	direction: 1 | -1;
+}
+
 export type ToWebviewMessage =
 	| ReadyResponseMessage
 	| ReadRangeResponseMessage
@@ -217,7 +225,8 @@ export type ToWebviewMessage =
 	| StashDisplayedOffsetMessage
 	| DeleteAcceptedMessage
 	| TriggerCopyAsMessage
-	| PasteResultMessage;
+	| PasteResultMessage
+	| GoToDifferenceRequestMessage;
 
 export interface ReadRangeMessage {
 	type: MessageType.ReadRangeRequest;
@@ -310,6 +319,14 @@ export interface EditorFocusedMessage {
 	type: MessageType.EditorFocused;
 }
 
+export interface GoToDifferenceResponseMessage {
+	type: MessageType.GoToDifferenceResponse;
+	/** Index of the difference that was revealed, unless there are none. */
+	index: number | undefined;
+	/** Number of differences. */
+	count: number;
+}
+
 export type FromWebviewMessage =
 	| ReadRangeMessage
 	| MakeEditsMessage
@@ -324,7 +341,8 @@ export type FromWebviewMessage =
 	| CopyMessage
 	| RequestDeletesMessage
 	| RequestPasteMessage
-	| EditorFocusedMessage;
+	| EditorFocusedMessage
+	| GoToDifferenceResponseMessage;
 
 export type ExtensionHostMessageHandler = MessageHandler<ToWebviewMessage, FromWebviewMessage>;
 export type WebviewMessageHandler = MessageHandler<FromWebviewMessage, ToWebviewMessage>;

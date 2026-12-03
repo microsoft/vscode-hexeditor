@@ -5,6 +5,7 @@
 import { HexDecorator, HexDecoratorType } from "./decorators";
 import { FromWebviewMessage, MessageType, ToWebviewMessage } from "./protocol";
 import { binarySearch } from "./util/binarySearch";
+import { Range } from "./util/range";
 
 interface IPaddingRun {
 	/** Display offset of the first padding cell. */
@@ -90,6 +91,54 @@ export class DisplayOffsetMap {
 		return this.toFile(start + length) > first ? first : undefined;
 	}
 }
+
+/**
+ * Gets the differences between the sides of a diff, in display offsets: runs
+ * of adjacent inserted, deleted, or padding bytes. Both sides line up, so they
+ * have the same differences.
+ */
+export const getDifferences = (decorators: readonly HexDecorator[]): Range[] => {
+	const ranges = decorators
+		.map(d => d.range)
+		.filter(r => r.end > r.start)
+		.sort((a, b) => a.start - b.start);
+
+	const differences: Range[] = [];
+	for (const { start, end } of ranges) {
+		const last = differences[differences.length - 1];
+		if (last && start <= last.end) {
+			differences[differences.length - 1] = new Range(last.start, Math.max(last.end, end));
+		} else {
+			differences.push(new Range(start, end));
+		}
+	}
+	return differences;
+};
+
+const differenceByStart = binarySearch<Range>(r => r.start);
+
+/**
+ * Gets the index of the difference to go to from the display offset: the
+ * first one starting after it, or the last one starting before it. Wraps
+ * around at either end. Returns undefined if there are no differences.
+ */
+export const findDifference = (
+	differences: readonly Range[],
+	from: number,
+	direction: 1 | -1,
+): number | undefined => {
+	if (!differences.length) {
+		return undefined;
+	}
+
+	if (direction === 1) {
+		const next = differenceByStart(from + 1, differences);
+		return next === differences.length ? 0 : next;
+	}
+
+	const previous = differenceByStart(from, differences) - 1;
+	return previous < 0 ? differences.length - 1 : previous;
+};
 
 /**
  * Converts the display offsets in a message the webview sends to the

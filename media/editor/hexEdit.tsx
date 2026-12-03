@@ -8,6 +8,7 @@ import { InspectorLocation } from "../../shared/protocol";
 import { DataHeader } from "./dataDisplay";
 import { DataDisplayContext, DisplayContext } from "./dataDisplayContext";
 import { DataInspectorHover } from "./dataInspector";
+import { registerDiffNavigation } from "./diffNavigation";
 import { FindWidget } from "./findWidget";
 import _style from "./hexEdit.css";
 import { useTheme } from "./hooks";
@@ -91,6 +92,7 @@ select.initializeState().then(() => {
 		update => select.store.set(select.edits, update),
 		select.store.get(select.isReadonly),
 	);
+	registerDiffNavigation(displayContext);
 
 	root.render(
 		<StrictMode>

@@ -103,6 +103,22 @@ export class HexEditorRegistry extends Disposable {
 		this.onChangedTabs();
 	}
 
+	/**
+	 * Gets the messaging for a side of the diff view: the active side, unless
+	 * the resource is a side of a different diff, such as when a command runs
+	 * from the title of an editor in an inactive group.
+	 */
+	public getDiffMessaging(resource?: vscode.Uri): ExtensionHostMessageHandler | undefined {
+		let target = this._activeDocument?.diffSide ? this._activeDocument : undefined;
+		if (resource) {
+			const document = [...this.docs.keys()].find(d => d.uri.toString() === resource.toString());
+			if (document?.diffSide && document.diffSide.token !== target?.diffSide?.token) {
+				target = document;
+			}
+		}
+		return target && this.docs.get(target)?.values().next().value;
+	}
+
 	/** returns a diff model using the file uri */
 	public getDiff(uri: vscode.Uri): {
 		builder: HexDiffModelBuilder | undefined;

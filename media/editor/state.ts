@@ -5,7 +5,12 @@
 import { atom, createStore, type Atom, type Getter, type SetStateAction } from "jotai";
 import { atomFamily } from "jotai-family";
 import { HexDecorator, HexDecoratorType } from "../../shared/decorators";
-import { DisplayOffsetMap, toDisplayOffsets, toFileOffsets } from "../../shared/diffOffsets";
+import {
+	DisplayOffsetMap,
+	getDifferences,
+	toDisplayOffsets,
+	toFileOffsets,
+} from "../../shared/diffOffsets";
 import {
 	buildEditTimeline,
 	HexDocumentEdit,
@@ -216,6 +221,9 @@ export const decorators = atom(get => getReady(get).decorators);
 /** Maps between displayed offsets, which include the padding of the diff view, and file offsets. */
 export const displayOffsets = atom(get => new DisplayOffsetMap(get(decorators)));
 
+/** Differences between the sides of the diff view, in displayed offsets. */
+export const differences = atom(get => getDifferences(get(decorators)));
+
 export const showReadonlyWarningForEl = atom<HTMLElement | null>(null);
 
 const diskFileSize = atomWithDefault<number | undefined>(get => getReady(get).fileSize);
@@ -378,6 +386,17 @@ onHostMessage(MessageType.PopDisplayedOffset, () => {
 onHostMessage(MessageType.GoToOffset, msg => {
 	setWebviewState("offset", msg.offset);
 	store.set(offsetBase, startOfRowContainingByte(msg.offset, store.get(columnWidth)));
+});
+
+/**
+ * Scrolls the row containing the displayed offset to the top. Unlike the
+ * offset, this makes sure the scroll bounds include it, even if it's far
+ * before the bytes that were scrolled through so far.
+ */
+export const scrollToOffset = atom(null, (get, set, byte: number) => {
+	const rowStart = startOfRowContainingByte(byte, get(columnWidth));
+	set(offset, rowStart);
+	set(scrollBounds, bounds => bounds.expandToContain(rowStart));
 });
 
 /** Current edit mode */
