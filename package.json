@@ -109,7 +109,22 @@
           "hexeditor.showOpenFileButton": {
             "type": "boolean",
             "default": false,
-            "description": "%hexeditor.showOpenFileButton%"
+            "markdownDescription": "%hexeditor.showOpenFileButton%"
+          },
+          "hexeditor.showOpenFileButtonForExtensions": {
+            "type": "object",
+            "default": {},
+            "propertyNames": {
+              "pattern": "^\\.[^.]+$",
+              "patternErrorMessage": "%hexeditor.showOpenFileButtonForExtensions.pattern%"
+            },
+            "additionalProperties": {
+              "type": "boolean",
+              "enum": [
+                true
+              ]
+            },
+            "markdownDescription": "%hexeditor.showOpenFileButtonForExtensions%"
           },
           "hexeditor.defaultEditMode": {
             "type": "string",
@@ -153,6 +168,17 @@
         "category": "%name%",
         "title": "%hexEditor.openFile%",
         "icon": "$(file-binary)"
+      },
+      {
+        "command": "hexEditor.openInHexEditor",
+        "category": "%name%",
+        "title": "%hexEditor.openInHexEditor%"
+      },
+      {
+        "command": "hexEditor.reopenWithTextEditor",
+        "category": "%name%",
+        "title": "%hexEditor.reopenWithTextEditor%",
+        "icon": "$(go-to-file)"
       },
       {
         "command": "hexEditor.goToOffset",
@@ -261,13 +287,26 @@
         {
           "command": "hexEditor.compareSelected",
           "when": "false"
+        },
+        {
+          "command": "hexEditor.openInHexEditor",
+          "when": "false"
+        },
+        {
+          "command": "hexEditor.reopenWithTextEditor",
+          "when": "activeCustomEditorId == hexEditor.hexedit && resourceScheme != vscode-debug-memory && resourceScheme != hexdiff"
         }
       ],
       "editor/title": [
         {
           "command": "hexEditor.openFile",
           "group": "navigation@1",
-          "when": "activeEditor && config.hexeditor.showOpenFileButton"
+          "when": "activeEditor && activeCustomEditorId != hexEditor.hexedit && resourceScheme != hexdiff && (config.hexeditor.showOpenFileButton || resourceExtname in config.hexeditor.showOpenFileButtonForExtensions)"
+        },
+        {
+          "command": "hexEditor.reopenWithTextEditor",
+          "group": "navigation@1",
+          "when": "activeCustomEditorId == hexEditor.hexedit && resourceScheme != vscode-debug-memory && resourceScheme != hexdiff"
         },
         {
           "command": "hexEditor.goToPreviousDifference",
@@ -298,6 +337,11 @@
         }
       ],
       "explorer/context": [
+        {
+          "command": "hexEditor.openInHexEditor",
+          "group": "navigation@19",
+          "when": "!explorerResourceIsFolder"
+        },
         {
           "command": "hexEditor.compareSelected",
           "group": "3_compare@30",
