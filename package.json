@@ -96,7 +96,22 @@
           "hexeditor.showOpenFileButton": {
             "type": "boolean",
             "default": false,
-            "description": "%hexeditor.showOpenFileButton%"
+            "markdownDescription": "%hexeditor.showOpenFileButton%"
+          },
+          "hexeditor.showOpenFileButtonForExtensions": {
+            "type": "object",
+            "default": {},
+            "propertyNames": {
+              "pattern": "^\\.[^.]+$",
+              "patternErrorMessage": "%hexeditor.showOpenFileButtonForExtensions.pattern%"
+            },
+            "additionalProperties": {
+              "type": "boolean",
+              "enum": [
+                true
+              ]
+            },
+            "markdownDescription": "%hexeditor.showOpenFileButtonForExtensions%"
           },
           "hexeditor.defaultEditMode": {
             "type": "string",
@@ -273,7 +288,7 @@
         {
           "command": "hexEditor.openFile",
           "group": "navigation@1",
-          "when": "activeEditor && config.hexeditor.showOpenFileButton && activeCustomEditorId != hexEditor.hexedit && resourceScheme != hexdiff"
+          "when": "activeEditor && activeCustomEditorId != hexEditor.hexedit && resourceScheme != hexdiff && (config.hexeditor.showOpenFileButton || resourceExtname in config.hexeditor.showOpenFileButtonForExtensions)"
         },
         {
           "command": "hexEditor.reopenWithTextEditor",
