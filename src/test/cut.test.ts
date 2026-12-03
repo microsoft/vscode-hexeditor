@@ -4,12 +4,14 @@
 
 import { expect } from "chai";
 import * as vscode from "vscode";
+import { decodePasteByDefault } from "../../media/editor/pasteEncoding";
 import { HexDocumentEditOp, HexDocumentModel } from "../../shared/hexDocumentModel";
 import {
 	CopyFormat,
 	ExtensionHostMessageHandler,
 	FromWebviewMessage,
 	MessageType,
+	PasteMode,
 	ToWebviewMessage,
 } from "../../shared/protocol";
 import { HexDocument } from "../hexDocument";
@@ -17,13 +19,13 @@ import { copyAsFormats } from "../copyAs";
 import { HexEditorProvider } from "../hexEditorProvider";
 import { getTestFileAccessor } from "./util";
 
-describe("HexEditorProvider cut and delete", () => {
-	const makeDocument = async (content: number[]) =>
+describe("HexEditorProvider clipboard and delete", () => {
+	const makeDocument = async (content: number[], supportsLengthChanges = true) =>
 		new HexDocument(
 			new HexDocumentModel({
 				accessor: await getTestFileAccessor(new Uint8Array(content)),
 				isFiniteSize: true,
-				supportsLengthChanges: true,
+				supportsLengthChanges,
 			}),
 			false,
 			0,
@@ -37,13 +39,179 @@ describe("HexEditorProvider cut and delete", () => {
 		>;
 	};
 
-	describe("cut", () => {
-		let previousClipboard: string;
-		before(async () => {
-			previousClipboard = await vscode.env.clipboard.readText();
-		});
-		after(() => vscode.env.clipboard.writeText(previousClipboard));
+	let previousClipboard: string;
+	before(async () => {
+		previousClipboard = await vscode.env.clipboard.readText();
+	});
+	after(() => vscode.env.clipboard.writeText(previousClipboard));
 
+	describe("copy", () => {
+		it("copies the bytes the editor shows, including unsaved edits", async () => {
+			const document = await makeDocument([0, 1, 2, 3]);
+			document.makeEdits([
+				{ op: HexDocumentEditOp.Insert, offset: 0, value: new Uint8Array([0xaa]) },
+				{
+					op: HexDocumentEditOp.Replace,
+					offset: 2,
+					previous: new Uint8Array([1]),
+					value: new Uint8Array([0xff]),
+				},
+			]);
+
+			await sendMessage(document, {
+				type: MessageType.DoCopy,
+				selections: [[0, 5]],
+				format: CopyFormat.Hex,
+			});
+
+			expect(await vscode.env.clipboard.readText()).to.equal("aa00ff0203");
+		});
+	});
+
+	describe("paste", () => {
+		const copy = async (content: number[], from: number, to: number) => {
+			const source = await makeDocument(content);
+			await sendMessage(source, {
+				type: MessageType.DoCopy,
+				selections: [[from, to]],
+				format: CopyFormat.HexOctets,
+			});
+			return vscode.env.clipboard.readText();
+		};
+
+		/** Gets the bytes the paste popup starts out decoding the text to. */
+		const decodeByDefault = (text: string, intoDecodedText = false) =>
+			decodePasteByDefault(text, intoDecodedText, CopyFormat.HexOctets);
+
+		it("pastes bytes copied from a hex editor in the requested mode (#335)", async () => {
+			const text = await copy([0xde, 0xad, 0xbe, 0xef], 1, 3);
+			const document = await makeDocument([0, 1, 2, 3]);
+
+			const inserted = await sendMessage(document, {
+				type: MessageType.RequestPaste,
+				offset: 1,
+				text,
+				data: decodeByDefault(text),
+				mode: PasteMode.Insert,
+			});
+			expect(inserted).to.deep.equal({ type: MessageType.PasteResult, pasted: true });
+			expect([...(await document.readBufferWithEdits(0, 8))]).to.deep.equal([
+				0, 0xad, 0xbe, 1, 2, 3,
+			]);
+
+			await sendMessage(document, {
+				type: MessageType.RequestPaste,
+				offset: 4,
+				text,
+				data: decodeByDefault(text),
+				mode: PasteMode.Replace,
+			});
+			expect([...(await document.readBufferWithEdits(0, 8))]).to.deep.equal([
+				0, 0xad, 0xbe, 1, 0xad, 0xbe,
+			]);
+		});
+
+		it("doesn't paste text that a hex editor didn't copy", async () => {
+			const text = await copy([0xde, 0xad], 0, 2);
+			const document = await makeDocument([0, 1]);
+
+			const reply = await sendMessage(document, {
+				type: MessageType.RequestPaste,
+				offset: 0,
+				text: `${text} 00`,
+				data: decodeByDefault(`${text} 00`),
+				mode: PasteMode.Insert,
+			});
+
+			expect(reply).to.deep.equal({ type: MessageType.PasteResult, pasted: false });
+			expect(document.edits).to.have.lengthOf(0);
+		});
+
+		it("overwrites bytes in documents that can't change length", async () => {
+			const text = await copy([0xde, 0xad], 0, 2);
+			const document = await makeDocument([0, 1, 2], false);
+
+			await sendMessage(document, {
+				type: MessageType.RequestPaste,
+				offset: 0,
+				text,
+				data: decodeByDefault(text),
+				mode: PasteMode.Insert,
+			});
+
+			expect([...(await document.readBufferWithEdits(0, 3))]).to.deep.equal([0xde, 0xad, 2]);
+		});
+
+		it("asks how to paste text that other bytes could have been copied as", async () => {
+			const copyAsUtf8 = async (content: number[]) => {
+				await sendMessage(await makeDocument(content), {
+					type: MessageType.DoCopy,
+					selections: [[0, content.length]],
+					format: CopyFormat.Utf8,
+				});
+				return vscode.env.clipboard.readText();
+			};
+
+			// FF isn't valid UTF-8, so it copies as U+FFFD, which a text editor could
+			// also have copied. Pasted, that text is EF BF BD, not FF.
+			const text = await copyAsUtf8([0xff]);
+			expect(text).to.equal("\ufffd");
+			const document = await makeDocument([0, 1]);
+
+			const reply = await sendMessage(document, {
+				type: MessageType.RequestPaste,
+				offset: 0,
+				text,
+				data: decodeByDefault(text, true),
+				mode: PasteMode.Replace,
+			});
+
+			expect(reply).to.deep.equal({ type: MessageType.PasteResult, pasted: false });
+			expect(document.edits).to.have.lengthOf(0);
+
+			// Valid UTF-8 copies as text that stands for exactly its bytes.
+			const valid = await copyAsUtf8([0x68, 0xc3, 0xa9]);
+			const pasted = await sendMessage(document, {
+				type: MessageType.RequestPaste,
+				offset: 0,
+				text: valid,
+				data: decodeByDefault(valid, true),
+				mode: PasteMode.Insert,
+			});
+			expect(pasted).to.deep.equal({ type: MessageType.PasteResult, pasted: true });
+		});
+
+		it("asks how to paste copied text that decodes to other bytes where it's pasted", async () => {
+			// 41 copied as hex could also be the text "41" copied from a text editor.
+			// Pasted into the decoded text, it decodes as UTF-8 to 34 31, not 41.
+			const text = await copy([0x41], 0, 1);
+			expect(text).to.equal("41");
+			const document = await makeDocument([0, 1]);
+
+			const intoText = await sendMessage(document, {
+				type: MessageType.RequestPaste,
+				offset: 0,
+				text,
+				data: decodeByDefault(text, true),
+				mode: PasteMode.Replace,
+			});
+			expect(intoText).to.deep.equal({ type: MessageType.PasteResult, pasted: false });
+			expect(document.edits).to.have.lengthOf(0);
+
+			// Pasted into the bytes, it decodes as hex to 41, the copied byte.
+			const intoBytes = await sendMessage(document, {
+				type: MessageType.RequestPaste,
+				offset: 0,
+				text,
+				data: decodeByDefault(text),
+				mode: PasteMode.Replace,
+			});
+			expect(intoBytes).to.deep.equal({ type: MessageType.PasteResult, pasted: true });
+			expect([...(await document.readBufferWithEdits(0, 2))]).to.deep.equal([0x41, 1]);
+		});
+	});
+
+	describe("cut", () => {
 		it("copies the deleted bytes, including unsaved edits, before deleting them", async () => {
 			const document = await makeDocument([0, 1, 2, 3, 4, 5, 6, 7]);
 			document.makeEdits([

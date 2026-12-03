@@ -156,10 +156,11 @@ export class HexDocument extends Disposable implements vscode.CustomDocument {
 	}
 
 	/**
-	 * Gets whether the model is read-only.
+	 * Gets whether the model is read-only. Sides of the diff view are, since
+	 * their differences are only computed when they open.
 	 */
 	public get isReadonly(): boolean {
-		return this.model.isReadonly;
+		return this.model.isReadonly || !!this.diffModel;
 	}
 
 	/**
@@ -173,6 +174,18 @@ export class HexDocument extends Disposable implements vscode.CustomDocument {
 	/** @inheritdoc */
 	public get uri(): vscode.Uri {
 		return vscode.Uri.parse(this.model.uri);
+	}
+
+	/**
+	 * For a side of the diff view, which side it is, and the token it shares
+	 * with the other side.
+	 */
+	public get diffSide(): { side: "original" | "modified"; token: string } | undefined {
+		if (!this.diffModel) {
+			return undefined;
+		}
+		const { side, token } = parseQuery(this.uri.query);
+		return side && token !== undefined ? { side, token } : undefined;
 	}
 
 	/**

@@ -8,28 +8,29 @@
 	background: var(--vscode-scrollbarSlider-hoverBackground);
 }
 
-.scrollbar-container {
-	position: absolute;
-	top: 0;
-	right: 0;
-	bottom: 0;
+.scrollbar {
 	display: flex;
-	flex-direction: column;
+	/* Drag the handle rather than pan the page. */
+	touch-action: none;
 }
 
-.scrollbar-container:hover .handle {
+.scrollbar:hover .handle {
 	background: var(--vscode-scrollbarSlider-hoverBackground);
 }
 
-.interaction-blocker {
-	position: fixed;
+.vertical {
+	position: absolute;
 	top: 0;
-	left: 0;
 	right: 0;
-	bottom: 0;
-	z-index: 1;
+	flex-direction: column;
+}
+
+.horizontal {
+	flex-shrink: 0;
 }
 
 .container {
 	position: relative;
+	/* Touch drags pan the content in script, see useTouchPanning. */
+	touch-action: none;
 }

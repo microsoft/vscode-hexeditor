@@ -4,6 +4,30 @@
 	white-space: nowrap;
 	display: flex;
 	align-items: center;
+	/*
+	 * Offset with relative positioning rather than a transform, which would
+	 * create a stacking context and draw the rows over the Data Inspector.
+	 */
+	position: relative;
+	left: calc(-1 * var(--scroll-left, 0px));
+}
+
+.header-columns {
+	display: flex;
+	align-items: center;
+	flex-shrink: 0;
+}
+
+/* The address gutter stays in place while the bytes and text scroll under it. */
+.address-gutter {
+	position: relative;
+	left: var(--scroll-left, 0px);
+	background: var(--vscode-editor-background);
+}
+
+.data-row > .address-gutter {
+	/* Above the replace cursor of bytes scrolled under it. */
+	z-index: 2;
 }
 
 .address {
@@ -35,7 +59,7 @@
 .data-cell-replace {
 	outline-offset: 1px;
 	outline: var(--vscode-editorCursor-foreground) 2px solid;
-	z-index: 100;
+	z-index: 1;
 }
 
 .data-cell-append {
@@ -100,6 +124,7 @@
 	position: sticky;
 	inset: 0;
 	height: 0px;
+	transform: translateX(calc(-1 * var(--scroll-left, 0px)));
 }
 
 .data-inspector-wrap {

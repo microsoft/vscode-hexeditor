@@ -5,7 +5,14 @@ import { MessageType } from "../../shared/protocol";
 import { Range, RangeDirection, getRangeSelectionsFromStack } from "../../shared/util/range";
 import _style from "./dataDisplayContext.css";
 import { IRowSelection } from "./rowSelection";
-import { getWebviewState, messageHandler, registerHandler, setWebviewState } from "./state";
+import {
+	displayOffsets,
+	getWebviewState,
+	messageHandler,
+	registerHandler,
+	setWebviewState,
+	store,
+} from "./state";
 import { throwOnUndefinedAccessInDev } from "./util";
 
 const style = throwOnUndefinedAccessInDev(_style);
@@ -59,6 +66,7 @@ export class DisplayContext {
 	private readonly focusChangeEmitter = new EventEmitter<FocusedElement | undefined>();
 	private readonly focusChangeHandlers = new Map<bigint, (isSelected: boolean) => void>();
 	private readonly focusChangeGenericHandler = new EventEmitter<number | undefined>();
+	private readonly revealColumnEmitter = new EventEmitter<number>();
 
 	/**
 	 * If the user is currently selecting data, the 'anchor' byte they started from.
@@ -131,6 +139,19 @@ export class DisplayContext {
 	 * Emitter that fires with the new focused byte.
 	 */
 	public readonly onDidChangeAnyFocus = this.focusChangeGenericHandler.addListener;
+
+	/**
+	 * Emitter that fires with a byte whose column should be scrolled into view.
+	 */
+	public readonly onDidRequestRevealColumn = this.revealColumnEmitter.addListener;
+
+	/**
+	 * Scrolls horizontally to show the column of the byte. Showing its row is
+	 * up to the caller.
+	 */
+	public revealColumn(byte: number): void {
+		this.revealColumnEmitter.emit(byte);
+	}
 
 	/**
 	 * Emitter that fires when the given byte is hovered or unhovered.
@@ -254,6 +275,8 @@ export class DisplayContext {
 			this.setSelectionRanges([Range.inclusive(msg.startingOffset, msg.endingOffset)]);
 		});
 
+		registerHandler(MessageType.GoToOffset, msg => this.revealColumn(msg.offset));
+
 		registerHandler(MessageType.TriggerCopyAs, msg => {
 			messageHandler.sendEvent({
 				type: MessageType.DoCopy,
@@ -304,9 +327,11 @@ export class DisplayContext {
 	}
 
 	private publishSelections() {
+		// Count the bytes of the file, not the padding in the diff view.
+		const map = store.get(displayOffsets);
 		let selected = 0;
 		for (const range of this.getSelectionRanges()) {
-			selected += range.size;
+			selected += map.toFile(range.end) - map.toFile(range.start);
 		}
 
 		setWebviewState(

@@ -1,6 +1,7 @@
 import SettingsGearIcon from "@vscode/codicons/src/icons/settings-gear.svg";
 import { useAtom } from "jotai";
 import React, { useState } from "react";
+import { maxColumnWidth } from "../../shared/protocol";
 import _style from "./settings.css";
 import * as select from "./state";
 import { strings } from "./strings";
@@ -59,7 +60,7 @@ const ColumnWidth: React.FC = () => {
 	const updateColumnWidth = (evt: React.ChangeEvent<HTMLInputElement>) => {
 		updateSettings(s => {
 			const colWidth = isNaN(evt.target.valueAsNumber) ? 1 : Math.max(evt.target.valueAsNumber, 1);
-			const newSetting = { ...s, columnWidth: Math.min(colWidth, 32) };
+			const newSetting = { ...s, columnWidth: Math.min(colWidth, maxColumnWidth) };
 			return newSetting;
 		});
 	};
@@ -72,7 +73,7 @@ const ColumnWidth: React.FC = () => {
 				id="column-width"
 				value={settings.columnWidth}
 				min={1}
-				max={32}
+				max={maxColumnWidth}
 				style={{ width: 40 }}
 				onChange={updateColumnWidth}
 			/>

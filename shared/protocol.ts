@@ -24,6 +24,9 @@ export const enum MessageType {
 	PopDisplayedOffset,
 	DeleteAccepted,
 	TriggerCopyAs,
+	PasteResult,
+	GoToDifferenceRequest,
+	SetDisplayedOffset,
 	//#endregion
 	//#region from webview
 	ReadyRequest,
@@ -36,6 +39,10 @@ export const enum MessageType {
 	UpdateEditorSettings,
 	DoPaste,
 	DoCopy,
+	RequestPaste,
+	EditorFocused,
+	GoToDifferenceResponse,
+	DisplayedOffsetChanged,
 	//#endregion
 }
 
@@ -55,6 +62,9 @@ export const enum InspectorLocation {
 	Aside = "aside",
 	Sidebar = "sidebar",
 }
+
+/** Most bytes per row, matching the maximum of the `hexeditor.columnWidth` setting. */
+export const maxColumnWidth = 512;
 
 export interface IEditorSettings {
 	copyType: CopyFormat;
@@ -81,6 +91,8 @@ export interface ReadyResponseMessage {
 	isLargeFile: boolean;
 	editMode: HexDocumentEditOp.Insert | HexDocumentEditOp.Replace;
 	decorators: HexDecorator[];
+	/** Whether the editor shows a side of the diff view. */
+	isDiff: boolean;
 }
 
 export interface SetEditModeMessage {
@@ -194,6 +206,22 @@ export interface TriggerCopyAsMessage {
 	format: CopyFormat;
 }
 
+/** Selects and reveals the next or previous difference in the diff view. */
+export interface GoToDifferenceRequestMessage {
+	type: MessageType.GoToDifferenceRequest;
+	direction: 1 | -1;
+}
+
+/**
+ * Scrolls a side of the diff view to the displayed offset of the other side.
+ * Displayed offsets include the padding that lines up the sides, so they're
+ * the same on both sides, unlike file offsets.
+ */
+export interface SetDisplayedOffsetMessage {
+	type: MessageType.SetDisplayedOffset;
+	offset: number;
+}
+
 export type ToWebviewMessage =
 	| ReadyResponseMessage
 	| ReadRangeResponseMessage
@@ -208,7 +236,10 @@ export type ToWebviewMessage =
 	| PopDisplayedOffsetMessage
 	| StashDisplayedOffsetMessage
 	| DeleteAcceptedMessage
-	| TriggerCopyAsMessage;
+	| TriggerCopyAsMessage
+	| PasteResultMessage
+	| GoToDifferenceRequestMessage
+	| SetDisplayedOffsetMessage;
 
 export interface ReadRangeMessage {
 	type: MessageType.ReadRangeRequest;
@@ -238,7 +269,8 @@ export interface CancelSearchMessage {
 
 export interface SetInspectByteMessage {
 	type: MessageType.SetInspectByte;
-	offset: number;
+	/** Undefined if the focused cell isn't a byte of the file, such as padding in the diff view. */
+	offset: number | undefined;
 }
 
 /** Number of bytes the data inspectors read, enough for the widest inspected type (GUID). */
@@ -265,6 +297,26 @@ export interface PasteMessage {
 	mode: PasteMode;
 }
 
+/**
+ * Pastes clipboard text without asking how to decode it, if a hex editor just
+ * copied it from the bytes it decodes to by default. Answered with a
+ * {@link PasteResultMessage}.
+ */
+export interface RequestPasteMessage {
+	type: MessageType.RequestPaste;
+	offset: number;
+	text: string;
+	/** The bytes the paste popup starts out decoding the text to, where it's pasted. */
+	data: Uint8Array;
+	mode: PasteMode;
+}
+
+/** Whether a {@link RequestPasteMessage} pasted the text. */
+export interface PasteResultMessage {
+	type: MessageType.PasteResult;
+	pasted: boolean;
+}
+
 export interface CopyMessage {
 	type: MessageType.DoCopy;
 	selections: [from: number, to: number][];
@@ -276,6 +328,25 @@ export interface RequestDeletesMessage {
 	deletes: { start: number; end: number }[];
 	/** If set, the deleted bytes are first copied to the clipboard in this format (cut). */
 	copyFormat?: CopyFormat;
+}
+
+/** Notifies the host that the webview got focus. */
+export interface EditorFocusedMessage {
+	type: MessageType.EditorFocused;
+}
+
+export interface GoToDifferenceResponseMessage {
+	type: MessageType.GoToDifferenceResponse;
+	/** Index of the difference that was revealed, unless there are none. */
+	index: number | undefined;
+	/** Number of differences. */
+	count: number;
+}
+
+/** Notifies the host that a side of the diff view scrolled to the displayed offset. */
+export interface DisplayedOffsetChangedMessage {
+	type: MessageType.DisplayedOffsetChanged;
+	offset: number;
 }
 
 export type FromWebviewMessage =
@@ -290,7 +361,11 @@ export type FromWebviewMessage =
 	| UpdateEditorSettings
 	| PasteMessage
 	| CopyMessage
-	| RequestDeletesMessage;
+	| RequestDeletesMessage
+	| RequestPasteMessage
+	| EditorFocusedMessage
+	| GoToDifferenceResponseMessage
+	| DisplayedOffsetChangedMessage;
 
 export type ExtensionHostMessageHandler = MessageHandler<ToWebviewMessage, FromWebviewMessage>;
 export type WebviewMessageHandler = MessageHandler<FromWebviewMessage, ToWebviewMessage>;

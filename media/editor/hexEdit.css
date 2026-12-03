@@ -3,6 +3,12 @@
 	flex-direction: column;
 	width: 100vw;
 	height: 100vh;
+	/*
+	 * Clip rather than hide wide rows, since an overflow: hidden element (or
+	 * html) can still be scrolled, for example to show a focused byte. That
+	 * would move the content without updating --scroll-left.
+	 */
+	overflow: clip;
 }
 
 :global(body) {

@@ -288,6 +288,7 @@ export const FindWidget: React.FC = () => {
 
 	const revealResult = (r: SearchResult) => {
 		ctx.setSelectionRanges([new Range(r.from, r.to)]);
+		ctx.revealColumn(r.from);
 		if (!select.isByteVisible(dimensions, columnWidth, offset, r.from)) {
 			setOffset(
 				Math.max(

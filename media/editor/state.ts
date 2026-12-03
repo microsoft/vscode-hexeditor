@@ -6,10 +6,17 @@ import { atom, createStore, type Atom, type Getter, type SetStateAction } from "
 import { atomFamily } from "jotai-family";
 import { HexDecorator, HexDecoratorType } from "../../shared/decorators";
 import {
+	DisplayOffsetMap,
+	getDifferences,
+	toDisplayOffsets,
+	toFileOffsets,
+} from "../../shared/diffOffsets";
+import {
 	buildEditTimeline,
 	HexDocumentEdit,
 	HexDocumentEditOp,
 	HexDocumentEmptyInsertEdit,
+	IEditTimeline,
 	readUsingRanges,
 } from "../../shared/hexDocumentModel";
 import {
@@ -24,11 +31,13 @@ import {
 	SearchResultsWithProgress,
 	SetEditsMessage,
 	ToWebviewMessage,
+	WebviewMessage,
 } from "../../shared/protocol";
 import { deserializeEdits, serializeEdits } from "../../shared/serialization";
 import { binarySearch } from "../../shared/util/binarySearch";
 import { Range } from "../../shared/util/range";
-import { clamp } from "./util";
+import { getRevealScrollPosition } from "./scrolling";
+import { clamp, getScrollDimensions } from "./util";
 
 const acquireVsCodeApi: () => {
 	postMessage(msg: unknown): void;
@@ -65,6 +74,14 @@ export const registerHandler = <T extends ToWebviewMessage["type"]>(
 	}
 };
 
+/**
+ * Gets the map between displayed and file offsets, once the editor is ready.
+ * The webview works with displayed offsets, which include the padding of the
+ * diff view, but exchanges file offsets with the extension host.
+ */
+const getDisplayOffsets = (): DisplayOffsetMap | undefined =>
+	store.get(readyAtom) && store.get(displayOffsets);
+
 export const messageHandler = new MessageHandler<FromWebviewMessage, ToWebviewMessage>(
 	async msg => {
 		const h = handles[msg.type];
@@ -78,10 +95,18 @@ export const messageHandler = new MessageHandler<FromWebviewMessage, ToWebviewMe
 			}
 		}
 	},
-	msg => vscode.postMessage(msg),
+	msg => {
+		const map = getDisplayOffsets();
+		vscode.postMessage(map ? { ...msg, body: toFileOffsets(msg.body, map) } : msg);
+	},
 );
 
-window.addEventListener("message", ev => messageHandler.handleMessage(ev.data));
+window.addEventListener("message", (ev: MessageEvent<WebviewMessage<ToWebviewMessage>>) => {
+	const map = getDisplayOffsets();
+	messageHandler.handleMessage(
+		map ? { ...ev.data, body: toDisplayOffsets(ev.data.body, map) } : ev.data,
+	);
+});
 
 /** Store holding all webview state. Host messages write to it directly. */
 export const store = createStore();
@@ -135,8 +160,26 @@ export const initializeState = async (): Promise<void> => {
 	});
 	store.set(readyAtom, {
 		...ready,
-		initialOffset: vscode.getState()?.offset ?? ready.initialOffset,
+		initialOffset:
+			vscode.getState()?.offset ??
+			new DisplayOffsetMap(ready.decorators).toDisplay(ready.initialOffset),
 	});
+
+	if (ready.isDiff) {
+		// VS Code doesn't tell extensions which side of a diff has focus.
+		const onFocus = () => messageHandler.sendEvent({ type: MessageType.EditorFocused });
+		window.addEventListener("focus", onFocus);
+		if (document.hasFocus()) {
+			onFocus();
+		}
+
+		syncedOffset = store.get(offsetBase);
+		store.sub(offsetBase, () => {
+			if (store.get(offsetBase) !== syncedOffset) {
+				sendDisplayedOffset();
+			}
+		});
+	}
 };
 
 /**
@@ -181,6 +224,12 @@ export const isReadonly = atom(get => getReady(get).isReadonly);
 export const codeSettings = atom(get => getReady(get).codeSettings);
 
 export const decorators = atom(get => getReady(get).decorators);
+
+/** Maps between displayed offsets, which include the padding of the diff view, and file offsets. */
+export const displayOffsets = atom(get => new DisplayOffsetMap(get(decorators)));
+
+/** Differences between the sides of the diff view, in displayed offsets. */
+export const differences = atom(get => getDifferences(get(decorators)));
 
 export const showReadonlyWarningForEl = atom<HTMLElement | null>(null);
 
@@ -230,8 +279,69 @@ export interface IDimensions {
 	rowPxHeight: number;
 }
 
-/** Information about the window and layout size */
-export const dimensions = atom<IDimensions>({ width: 0, height: 0, rowPxHeight: 24 });
+/** Size of the window, and the height of a row. */
+export const windowDimensions = atom<IDimensions>({ width: 0, height: 0, rowPxHeight: 24 });
+
+/**
+ * Width of the address gutter, bytes, and decoded text, in px. It's measured
+ * from the header, whose columns line up with the rows.
+ */
+export const columnsWidth = atom(0);
+
+/** Width of the rows that's visible, left of the vertical scrollbar, in px. */
+export const visibleColumnsWidth = atom(
+	get => get(windowDimensions).width - getScrollDimensions().width,
+);
+
+/**
+ * Width of the address gutter, which stays in place while the rest of the
+ * header and rows scroll under it, in px.
+ */
+export const addressGutterWidth = atom(0);
+
+/** How far the header and rows can be scrolled horizontally, in px. */
+export const maxScrollLeft = atom(get => Math.max(0, get(columnsWidth) - get(visibleColumnsWidth)));
+
+const hasHorizontalScrollbar = atom(get => get(maxScrollLeft) > 0);
+
+/**
+ * Information about the layout size. The height leaves out the horizontal
+ * scrollbar, when it's shown, so rows behind it don't count as displayed.
+ */
+export const dimensions = atom(get => {
+	const d = get(windowDimensions);
+	return get(hasHorizontalScrollbar)
+		? { ...d, height: d.height - getScrollDimensions().height }
+		: d;
+});
+
+const scrollLeftBase = atom(0);
+
+const clampScrollLeft = (get: Getter, value: number) => clamp(0, value, get(maxScrollLeft));
+
+/**
+ * How far the header and rows are scrolled horizontally, in px. It's always
+ * kept in range, so shrinking the content or growing the window never leaves
+ * blank space on the right.
+ */
+export const scrollLeft = atom(
+	get => clampScrollLeft(get, get(scrollLeftBase)),
+	(get, set, update: SetStateAction<number>) => {
+		const prev = clampScrollLeft(get, get(scrollLeftBase));
+		set(scrollLeftBase, clampScrollLeft(get, applyUpdate(update, prev)));
+	},
+);
+
+/** Scrolls horizontally as little as possible to show the rows from `start` to `end` px. */
+export const revealHorizontally = atom(null, (get, set, span: { start: number; end: number }) =>
+	set(scrollLeft, left =>
+		getRevealScrollPosition(
+			{ position: left, size: get(visibleColumnsWidth), covered: get(addressGutterWidth) },
+			span.start,
+			span.end,
+		),
+	),
+);
 
 /** Gets the number of bytes visible in the window. */
 export const getDisplayedBytes = (d: IDimensions, columnWidth: number): number =>
@@ -266,22 +376,54 @@ export const offset = atom(
 	},
 );
 
-let stashedOffset: number | undefined;
+let stashed: { offset: number; scrollLeft: number } | undefined;
 
 onHostMessage(MessageType.StashDisplayedOffset, () => {
-	stashedOffset = store.get(offsetBase);
+	stashed = { offset: store.get(offsetBase), scrollLeft: store.get(scrollLeft) };
 });
 
 onHostMessage(MessageType.PopDisplayedOffset, () => {
-	if (stashedOffset !== undefined) {
-		store.set(offsetBase, stashedOffset);
-		stashedOffset = undefined;
+	if (stashed !== undefined) {
+		store.set(offsetBase, stashed.offset);
+		store.set(scrollLeft, stashed.scrollLeft);
+		stashed = undefined;
 	}
 });
 
 onHostMessage(MessageType.GoToOffset, msg => {
 	setWebviewState("offset", msg.offset);
 	store.set(offsetBase, startOfRowContainingByte(msg.offset, store.get(columnWidth)));
+});
+
+/**
+ * Scrolls the row containing the displayed offset to the top. Unlike the
+ * offset, this makes sure the scroll bounds include it, even if it's far
+ * before the bytes that were scrolled through so far.
+ */
+export const scrollToOffset = atom(null, (get, set, byte: number) => {
+	const rowStart = startOfRowContainingByte(byte, get(columnWidth));
+	set(offset, rowStart);
+	set(scrollBounds, bounds => bounds.expandToContain(rowStart));
+});
+
+/**
+ * Displayed offset that both sides of the diff view were last scrolled to.
+ * The host relays the offset each side scrolls to to the other side, which
+ * doesn't send it back, so that the sides don't fight over where to scroll.
+ */
+let syncedOffset: number | undefined;
+
+/** Has the host scroll the other side of the diff view to the displayed offset. */
+export const sendDisplayedOffset = (): void => {
+	if (getReady(store.get).isDiff) {
+		syncedOffset = store.get(offsetBase);
+		messageHandler.sendEvent({ type: MessageType.DisplayedOffsetChanged, offset: syncedOffset });
+	}
+};
+
+onHostMessage(MessageType.SetDisplayedOffset, msg => {
+	syncedOffset = startOfRowContainingByte(msg.offset, store.get(columnWidth));
+	store.set(scrollToOffset, syncedOffset);
 });
 
 /** Current edit mode */
@@ -457,40 +599,48 @@ const rawDataPages = pageFamily(pageNumber =>
 	}),
 );
 
-export const editedDataPages = pageFamily(pageNumber =>
-	atom(async get => {
-		const pageSize = get(dataPageSize);
-		const { ranges } = get(unsavedAndDecoratorEditTimeline);
-		const target = new Uint8Array(pageSize);
-		const it = readUsingRanges(
-			{
-				read: async (offset, target) => {
-					const pageNo = Math.floor(offset / pageSize);
-					const page = await get(rawDataPages(pageNo));
-					const start = offset - pageNo * pageSize;
-					const len = Math.min(page.byteLength - start, target.byteLength);
-					target.set(page.subarray(start, start + len), 0);
-					return len;
+/** Creates pages of the file with the edits of the timeline applied. */
+const editedPages = (timeline: Atom<IEditTimeline>) =>
+	pageFamily(pageNumber =>
+		atom(async get => {
+			const pageSize = get(dataPageSize);
+			const { ranges } = get(timeline);
+			const target = new Uint8Array(pageSize);
+			const it = readUsingRanges(
+				{
+					read: async (offset, target) => {
+						const pageNo = Math.floor(offset / pageSize);
+						const page = await get(rawDataPages(pageNo));
+						const start = offset - pageNo * pageSize;
+						const len = Math.min(page.byteLength - start, target.byteLength);
+						target.set(page.subarray(start, start + len), 0);
+						return len;
+					},
 				},
-			},
-			ranges,
-			pageSize * pageNumber,
-			pageSize,
-		);
+				ranges,
+				pageSize * pageNumber,
+				pageSize,
+			);
 
-		let soFar = 0;
-		for await (const chunk of it) {
-			const read = Math.min(chunk.length, target.length - soFar);
-			target.set(chunk.subarray(0, read), soFar);
-			soFar += read;
-			if (soFar === pageSize) {
-				return target;
+			let soFar = 0;
+			for await (const chunk of it) {
+				const read = Math.min(chunk.length, target.length - soFar);
+				target.set(chunk.subarray(0, read), soFar);
+				soFar += read;
+				if (soFar === pageSize) {
+					return target;
+				}
 			}
-		}
 
-		return target.subarray(0, soFar);
-	}),
-);
+			return target.subarray(0, soFar);
+		}),
+	);
+
+/** Pages of the displayed data, including unsaved edits and the padding of the diff view. */
+export const editedDataPages = editedPages(unsavedAndDecoratorEditTimeline);
+
+/** Pages of the file, including unsaved edits, by file offset. Unlike displayed data, they have no padding. */
+export const filePages = editedPages(unsavedEditTimeline);
 
 /** Returns the decorators in a page */
 export const decoratorsPage = pageFamily(pageNumber =>

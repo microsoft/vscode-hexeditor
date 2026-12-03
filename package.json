@@ -185,6 +185,18 @@
         "command": "hexEditor.goToPreviousNonZeroByte",
         "category": "%name%",
         "title": "%hexEditor.goToPreviousNonZeroByte%"
+      },
+      {
+        "command": "hexEditor.goToNextDifference",
+        "category": "%name%",
+        "title": "%hexEditor.goToNextDifference%",
+        "icon": "$(arrow-down)"
+      },
+      {
+        "command": "hexEditor.goToPreviousDifference",
+        "category": "%name%",
+        "title": "%hexEditor.goToPreviousDifference%",
+        "icon": "$(arrow-up)"
       }
     ],
     "viewsContainers": {
@@ -226,6 +238,14 @@
           "when": "hexEditor:isActive"
         },
         {
+          "command": "hexEditor.goToNextDifference",
+          "when": "resourceScheme == hexdiff"
+        },
+        {
+          "command": "hexEditor.goToPreviousDifference",
+          "when": "resourceScheme == hexdiff"
+        },
+        {
           "command": "hexEditor.compareSelected",
           "when": "false"
         }
@@ -235,6 +255,16 @@
           "command": "hexEditor.openFile",
           "group": "navigation@1",
           "when": "activeEditor && config.hexeditor.showOpenFileButton"
+        },
+        {
+          "command": "hexEditor.goToPreviousDifference",
+          "group": "navigation@10",
+          "when": "resourceScheme == hexdiff"
+        },
+        {
+          "command": "hexEditor.goToNextDifference",
+          "group": "navigation@11",
+          "when": "resourceScheme == hexdiff"
         }
       ],
       "webview/context": [
@@ -266,17 +296,27 @@
       {
         "command": "hexEditor.goToOffset",
         "key": "ctrl+g",
-        "when": "activeCustomEditorId == hexEditor.hexedit"
+        "when": "activeCustomEditorId == hexEditor.hexedit || resourceScheme == hexdiff"
       },
       {
         "command": "hexEditor.copyAs",
         "key": "alt+ctrl+c",
-        "when": "activeCustomEditorId == hexEditor.hexedit"
+        "when": "activeCustomEditorId == hexEditor.hexedit || resourceScheme == hexdiff"
       },
       {
         "command": "hexEditor.switchEditMode",
         "key": "Insert",
         "when": "hexEditor:isActive"
+      },
+      {
+        "command": "hexEditor.goToNextDifference",
+        "key": "alt+f5",
+        "when": "resourceScheme == hexdiff"
+      },
+      {
+        "command": "hexEditor.goToPreviousDifference",
+        "key": "shift+alt+f5",
+        "when": "resourceScheme == hexdiff"
       }
     ]
   },

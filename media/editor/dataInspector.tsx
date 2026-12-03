@@ -26,7 +26,9 @@ export const DataInspectorHover: React.FC = () => {
 				clearTimeout(hoverTimeout);
 				hoverTimeout = undefined;
 			}
-			if (target && ctx.isSelecting === undefined) {
+			// Padding in the diff view has no data to inspect.
+			const isPadding = target && select.store.get(select.displayOffsets).isPadding(target.byte);
+			if (target && !isPadding && ctx.isSelecting === undefined) {
 				setInspected(undefined);
 				hoverTimeout = setTimeout(() => setInspected(target), 500);
 			}
@@ -79,12 +81,20 @@ const InspectorContents: React.FC<{
 }> = ({ offset, columns }) => {
 	const defaultEndianness = useAtomValue(select.editorSettings).defaultEndianness;
 	const [endianness, setEndianness] = usePersistedState("endianness", defaultEndianness);
-	const target = useFileBytes(offset, dataInspectorLookahead);
-	if (target === undefined) {
+	// In the diff view, decode the bytes of the file that follow the inspected
+	// byte, rather than the padding displayed between them.
+	const map = useAtomValue(select.displayOffsets);
+	const isPadding = map.isPadding(offset);
+	const target = useFileBytes(
+		map.toFile(offset),
+		dataInspectorLookahead,
+		map.hasPadding ? select.filePages : select.editedDataPages,
+	);
+	if (target === undefined && !isPadding) {
 		return <>{strings.loadingDotDotDot}</>;
 	}
 
-	const dv = new DataView(target.buffer);
+	const dv = target && new DataView(target.buffer);
 	const le = endianness === Endianness.Little;
 
 	return (
@@ -94,7 +104,8 @@ const InspectorContents: React.FC<{
 					<React.Fragment key={label}>
 						<dt>{label}</dt>
 						<dd>
-							{target.length < minBytes ? (
+							{/* Padding has no value, so its types are left empty. */}
+							{isPadding || !target || !dv ? null : target.length < minBytes ? (
 								<span style={{ opacity: 0.8 }}>{strings.endOfFile}</span>
 							) : (
 								convert(dv, le)

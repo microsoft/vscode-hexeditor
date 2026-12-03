@@ -5,9 +5,17 @@
 import { expect } from "chai";
 import * as vscode from "vscode";
 import { HexDecorator, HexDecoratorType } from "../../shared/decorators";
+import {
+	DisplayOffsetMap,
+	findDifference,
+	getDifferences,
+	toDisplayOffsets,
+	toFileOffsets,
+} from "../../shared/diffOffsets";
 import { DiffExtensionHostMessageHandler } from "../../shared/diffWorkerProtocol";
 import { HexDiffModel } from "../../shared/hexDiffModel";
 import { HexDocumentModel } from "../../shared/hexDocumentModel";
+import { CopyFormat, MessageType } from "../../shared/protocol";
 import { MyersDiff } from "../../shared/util/myers";
 import { prepareLazyInitDiffWorker } from "../initWorker";
 import { getTestFileAccessor } from "./util";
@@ -73,6 +81,186 @@ describe("diff", () => {
 					[Empty, 3, 4],
 				],
 			});
+		});
+	});
+
+	describe("DisplayOffsetMap", () => {
+		const range = (start: number, end: number) => ({ start, end });
+		// File bytes 0-1, padding 2-3, file bytes 2-4 at 4-6, padding 7, file bytes 5+ at 8+
+		const map = new DisplayOffsetMap([
+			{ type: Delete, range: range(0, 1) },
+			{ type: Empty, range: range(2, 4) },
+			{ type: Insert, range: range(5, 6) },
+			{ type: Empty, range: range(7, 8) },
+		]);
+		const displayed = Array.from({ length: 10 }, (_, i) => i);
+
+		it("is the identity without padding", () => {
+			const none = new DisplayOffsetMap([{ type: Insert, range: range(1, 3) }]);
+			expect(none.hasPadding).to.equal(false);
+			expect(displayed.map(i => none.toFile(i))).to.deep.equal(displayed);
+			expect(displayed.map(i => none.toDisplay(i))).to.deep.equal(displayed);
+		});
+
+		it("maps displayed bytes to the file, and padding to the byte after it", () => {
+			expect(map.hasPadding).to.equal(true);
+			expect(displayed.map(i => map.isPadding(i))).to.deep.equal(
+				displayed.map(i => i === 2 || i === 3 || i === 7),
+			);
+			expect(displayed.map(i => map.toFile(i))).to.deep.equal([0, 1, 2, 2, 2, 3, 4, 5, 5, 6]);
+			expect(displayed.map(i => map.toFileByte(i))).to.deep.equal([
+				0,
+				1,
+				undefined,
+				undefined,
+				2,
+				3,
+				4,
+				undefined,
+				5,
+				6,
+			]);
+		});
+
+		it("maps file offsets to where they're displayed", () => {
+			expect([0, 1, 2, 3, 4, 5, 6].map(i => map.toDisplay(i))).to.deep.equal([0, 1, 4, 5, 6, 8, 9]);
+			for (const i of displayed.filter(i => !map.isPadding(i))) {
+				expect(map.toDisplay(map.toFile(i))).to.equal(i);
+			}
+		});
+
+		it("merges adjacent and overlapping padding", () => {
+			const merged = new DisplayOffsetMap([
+				{ type: Empty, range: range(4, 6) },
+				{ type: Empty, range: range(1, 3) },
+				{ type: Empty, range: range(3, 5) },
+			]);
+			expect(displayed.map(i => merged.toFile(i))).to.deep.equal([0, 1, 1, 1, 1, 1, 1, 2, 3, 4]);
+			expect(merged.toDisplay(1)).to.equal(6);
+		});
+
+		it("addresses rows by their first byte in the file", () => {
+			// File bytes 0-3 at 0-3, padding 4-11, file bytes 4+ at 12+
+			const rows = new DisplayOffsetMap([{ type: Empty, range: range(4, 12) }]);
+			expect([0, 4, 8, 12].map(row => rows.getRowAddress(row, 4))).to.deep.equal([
+				0,
+				undefined,
+				undefined,
+				4,
+			]);
+			expect(rows.getRowAddress(2, 4)).to.equal(2);
+			expect(rows.getRowAddress(10, 4)).to.equal(4);
+		});
+
+		it("converts offsets the webview sends to file offsets", () => {
+			expect(toFileOffsets({ type: MessageType.SetInspectByte, offset: 5 }, map)).to.deep.equal({
+				type: MessageType.SetInspectByte,
+				offset: 3,
+			});
+			expect(toFileOffsets({ type: MessageType.SetInspectByte, offset: 3 }, map)).to.deep.equal({
+				type: MessageType.SetInspectByte,
+				offset: undefined,
+			});
+			expect(toFileOffsets({ type: MessageType.SetHoveredByte, hovered: 8 }, map)).to.deep.equal({
+				type: MessageType.SetHoveredByte,
+				hovered: 5,
+			});
+			expect(
+				toFileOffsets({ type: MessageType.SetSelectedCount, selected: 3, focused: 7 }, map),
+			).to.deep.equal({ type: MessageType.SetSelectedCount, selected: 3, focused: undefined });
+			expect(
+				toFileOffsets(
+					{
+						type: MessageType.DoCopy,
+						format: CopyFormat.Hex,
+						selections: [
+							[1, 5],
+							[2, 4],
+							[7, 10],
+						],
+					},
+					map,
+				),
+			).to.deep.equal({
+				type: MessageType.DoCopy,
+				format: CopyFormat.Hex,
+				selections: [
+					[1, 3],
+					[5, 7],
+				],
+			});
+		});
+
+		it("converts file offsets the host sends to displayed offsets", () => {
+			expect(toDisplayOffsets({ type: MessageType.GoToOffset, offset: 5 }, map)).to.deep.equal({
+				type: MessageType.GoToOffset,
+				offset: 8,
+			});
+			expect(toDisplayOffsets({ type: MessageType.SetFocusedByte, offset: 2 }, map)).to.deep.equal({
+				type: MessageType.SetFocusedByte,
+				offset: 4,
+			});
+			expect(
+				toDisplayOffsets(
+					{ type: MessageType.SetFocusedByteRange, startingOffset: 1, endingOffset: 5 },
+					map,
+				),
+			).to.deep.equal({
+				type: MessageType.SetFocusedByteRange,
+				startingOffset: 1,
+				endingOffset: 8,
+			});
+
+			const previous = new Uint8Array([1, 2, 3, 4]);
+			expect(
+				toDisplayOffsets(
+					{
+						type: MessageType.SearchProgress,
+						data: { progress: 1, results: [{ from: 1, to: 5, previous }] },
+					},
+					map,
+				),
+			).to.deep.equal({
+				type: MessageType.SearchProgress,
+				data: { progress: 1, results: [{ from: 1, to: 7, previous }] },
+			});
+		});
+	});
+
+	describe("differences", () => {
+		const range = (start: number, end: number) => ({ start, end });
+		const differences = getDifferences([
+			{ type: Delete, range: range(10, 12) },
+			{ type: Empty, range: range(12, 15) },
+			{ type: Empty, range: range(2, 4) },
+			{ type: Insert, range: range(20, 21) },
+			{ type: Delete, range: range(21, 21) },
+		]);
+
+		it("are runs of adjacent changed or padding bytes, in order", () => {
+			expect(differences.map(d => [d.start, d.end])).to.deep.equal([
+				[2, 4],
+				[10, 15],
+				[20, 21],
+			]);
+			expect(getDifferences([])).to.deep.equal([]);
+		});
+
+		it("go to the next difference starting after the offset, wrapping around", () => {
+			expect(
+				[0, 1, 2, 9, 10, 14, 19, 20, 30].map(i => findDifference(differences, i, 1)),
+			).to.deep.equal([0, 0, 1, 1, 2, 2, 2, 0, 0]);
+		});
+
+		it("go to the previous difference starting before the offset, wrapping around", () => {
+			expect(
+				[0, 2, 3, 10, 11, 20, 21, 30].map(i => findDifference(differences, i, -1)),
+			).to.deep.equal([2, 2, 0, 0, 1, 1, 2, 2]);
+		});
+
+		it("can't be gone to if there are none", () => {
+			expect(findDifference([], 0, 1)).to.equal(undefined);
+			expect(findDifference([], 0, -1)).to.equal(undefined);
 		});
 	});
 

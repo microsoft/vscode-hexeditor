@@ -24,7 +24,7 @@ import {
 } from "../shared/protocol";
 import { deserializeEdits, serializeEdits } from "../shared/serialization";
 import { ILocalizedStrings, placeholder1 } from "../shared/strings";
-import { copyAsFormats } from "./copyAs";
+import { copyAsFormats, getCopiedBytes } from "./copyAs";
 import { DataInspectorView } from "./dataInspectorView";
 import { disposeAll } from "./dispose";
 import { HexDocument } from "./hexDocument";
@@ -52,6 +52,7 @@ const editorSettingsKeys = Object.keys(defaultEditorSettings) as readonly (keyof
 const isEditMessage = (message: FromWebviewMessage) =>
 	message.type === MessageType.MakeEdits ||
 	message.type === MessageType.DoPaste ||
+	message.type === MessageType.RequestPaste ||
 	message.type === MessageType.RequestDeletes;
 
 const changesLength = (edit: HexDocumentEdit) =>
@@ -75,10 +76,14 @@ const hasValidOffsets = (message: FromWebviewMessage, pageSize: number): boolean
 				isByteCount(message.offset) && isByteCount(message.bytes) && message.bytes <= pageSize * 2
 			);
 		case MessageType.SetInspectByte:
+			return message.offset === undefined || isByteCount(message.offset);
 		case MessageType.DoPaste:
+		case MessageType.RequestPaste:
 			return isByteCount(message.offset);
 		case MessageType.DoCopy:
 			return message.selections.every(([from, to]) => isByteRange(from, to));
+		case MessageType.DisplayedOffsetChanged:
+			return isByteCount(message.offset);
 		case MessageType.RequestDeletes:
 			return message.deletes.every(d => isByteRange(d.start, d.end));
 		case MessageType.MakeEdits:
@@ -264,7 +269,7 @@ export class HexEditorProvider implements vscode.CustomEditorProvider<HexDocumen
 		);
 
 		// Add the webview to our internal set of active webviews
-		const handle = this._registry.add(document, messageHandler);
+		const handle = this._registry.add(document, messageHandler, webviewPanel);
 		webviewPanel.onDidDispose(() => handle.dispose());
 
 		// Setup initial content for the webview
@@ -521,6 +526,7 @@ export class HexEditorProvider implements vscode.CustomEditorProvider<HexDocumen
 					isReadonly: document.isReadonly,
 					editMode: document.editMode,
 					decorators: await document.readDecorators(),
+					isDiff: !!document.diffSide,
 				};
 			case MessageType.SetSelectedCount:
 				document.selectionState = message;
@@ -550,20 +556,30 @@ export class HexEditorProvider implements vscode.CustomEditorProvider<HexDocumen
 					showLengthChangesUnsupported();
 					return;
 				}
-				this.publishEdit(
-					messaging,
-					document,
-					message.mode === PasteMode.Insert
-						? document.insert(message.offset, message.data)
-						: await document.replace(message.offset, message.data),
-				);
-				messaging.sendEvent({ type: MessageType.SetEdits, edits: serializeEdits(document.edits) });
+				await this.paste(messaging, document, message.offset, message.data, message.mode);
 				return;
+			case MessageType.RequestPaste: {
+				// Pasting back what a hex editor just copied doesn't ask how to decode
+				// it (#335). Text can't prove where it came from, though: the same text
+				// copied from another app may be meant as other bytes. So only skip
+				// asking if the text decodes by default to the bytes that were copied,
+				// which pastes the same bytes wherever the text came from.
+				const copied = getCopiedBytes(message.text);
+				const { data } = message;
+				if (copied?.length !== data.length || !copied.every((b, i) => b === data[i])) {
+					return { type: MessageType.PasteResult, pasted: false };
+				}
+				// Bytes can't be inserted into fixed-size documents such as debug memory.
+				const mode = document.supportsLengthChanges ? message.mode : PasteMode.Replace;
+				await this.paste(messaging, document, message.offset, message.data, mode);
+				return { type: MessageType.PasteResult, pasted: true };
+			}
 			case MessageType.DoCopy: {
+				// The selection is in offsets of the edited document, so copy what the editor shows.
 				const parts = await Promise.all(
 					message.selections
 						.sort((a, b) => a[0] - b[0])
-						.map(s => document.readBuffer(s[0], s[1] - s[0])),
+						.map(s => document.readBufferWithEdits(s[0], s[1] - s[0])),
 				);
 				const flatParts = flattenBuffers(parts);
 
@@ -643,6 +659,10 @@ export class HexEditorProvider implements vscode.CustomEditorProvider<HexDocumen
 				document.searchProvider.start(messaging, request);
 				return;
 			case MessageType.SetInspectByte:
+				if (message.offset === undefined) {
+					this._dataInspectorView.handleEditorMessage({ method: "clear" });
+					break;
+				}
 				this._dataInspectorView.handleEditorMessage({
 					method: "update",
 					data: getCorrectArrayBuffer(
@@ -653,7 +673,38 @@ export class HexEditorProvider implements vscode.CustomEditorProvider<HexDocumen
 			case MessageType.UpdateEditorSettings:
 				this.writeEditorSettings(message.editorSettings);
 				break;
+			case MessageType.EditorFocused:
+				this._registry.didFocus(messaging);
+				break;
+			case MessageType.DisplayedOffsetChanged:
+				// Scroll the other side of the diff view along.
+				for (const sibling of this._registry.getDiffSiblings(document)) {
+					for (const siblingMessaging of this._registry.getMessaging(sibling)) {
+						siblingMessaging.sendEvent({
+							type: MessageType.SetDisplayedOffset,
+							offset: message.offset,
+						});
+					}
+				}
+				break;
 		}
+	}
+
+	private async paste(
+		messaging: ExtensionHostMessageHandler,
+		document: HexDocument,
+		offset: number,
+		data: Uint8Array,
+		mode: PasteMode,
+	) {
+		this.publishEdit(
+			messaging,
+			document,
+			mode === PasteMode.Insert
+				? document.insert(offset, data)
+				: await document.replace(offset, data),
+		);
+		messaging.sendEvent({ type: MessageType.SetEdits, edits: serializeEdits(document.edits) });
 	}
 
 	private publishEdit(

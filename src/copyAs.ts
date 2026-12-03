@@ -21,13 +21,22 @@ export const copyAsFormatters: {
 	[CopyFormat.Base64]: formatAsBase64,
 };
 
+/** The text a hex editor last put on the clipboard, and the bytes it copied. */
+let lastCopy: { text: string; bytes: Uint8Array } | undefined;
+
+/** Gets the bytes a hex editor copied, if the text is what it put on the clipboard. */
+export const getCopiedBytes = (text: string): Uint8Array | undefined =>
+	lastCopy?.text === text ? lastCopy.bytes : undefined;
+
 /** Copies the bytes to the clipboard in each "Copy As" format. */
 export const copyAsFormats = {} as {
 	[K in CopyFormat]: (buffer: Uint8Array, filename: string) => Promise<void>;
 };
 for (const format of Object.keys(copyAsFormatters) as CopyFormat[]) {
 	copyAsFormats[format] = async (buffer, filename) => {
-		await vscode.env.clipboard.writeText(copyAsFormatters[format](buffer, filename));
+		const text = copyAsFormatters[format](buffer, filename);
+		await vscode.env.clipboard.writeText(text);
+		lastCopy = { text, bytes: buffer.slice() };
 	};
 }
 

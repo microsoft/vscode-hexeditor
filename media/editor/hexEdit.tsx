@@ -8,11 +8,12 @@ import { InspectorLocation } from "../../shared/protocol";
 import { DataHeader } from "./dataDisplay";
 import { DataDisplayContext, DisplayContext } from "./dataDisplayContext";
 import { DataInspectorHover } from "./dataInspector";
+import { registerDiffNavigation } from "./diffNavigation";
 import { FindWidget } from "./findWidget";
 import _style from "./hexEdit.css";
 import { useTheme } from "./hooks";
 import { ReadonlyWarning } from "./readonlyWarning";
-import { ScrollContainer } from "./scrollContainer";
+import { HorizontalScrollContainer, ScrollContainer } from "./scrollContainer";
 import { SettingsGear } from "./settings";
 import * as select from "./state";
 import { strings } from "./strings";
@@ -22,7 +23,7 @@ import { VsProgressIndicator } from "./vscodeUi";
 const style = throwOnUndefinedAccessInDev(_style);
 
 const Root: React.FC = () => {
-	const setDimensions = useSetAtom(select.dimensions);
+	const setDimensions = useSetAtom(select.windowDimensions);
 	const theme = useTheme();
 
 	useLayoutEffect(() => {
@@ -62,7 +63,7 @@ const Editor: React.FC = () => {
 	}
 
 	return (
-		<div
+		<HorizontalScrollContainer
 			className={style.container}
 			style={{ "--cell-size": `${dimensions.rowPxHeight}px` } as React.CSSProperties}
 		>
@@ -72,7 +73,7 @@ const Editor: React.FC = () => {
 			<ScrollContainer />
 			<ReadonlyWarning />
 			{inspectorLocation === InspectorLocation.Hover && <DataInspectorHover />}
-		</div>
+		</HorizontalScrollContainer>
 	);
 };
 
@@ -91,6 +92,7 @@ select.initializeState().then(() => {
 		update => select.store.set(select.edits, update),
 		select.store.get(select.isReadonly),
 	);
+	registerDiffNavigation(displayContext);
 
 	root.render(
 		<StrictMode>
