@@ -3,7 +3,7 @@
  *--------------------------------------------------------*/
 
 import { expect } from "chai";
-import { DecodedKind, decodeCells } from "../../media/editor/decodedText";
+import { DecodedKind, decodeCells, encodeCharacter } from "../../media/editor/decodedText";
 
 /** Decodes bytes into a list of cells, as `text` for characters, `[text]` for symbols, and `-` for continuation bytes. */
 const decode = (
@@ -209,5 +209,25 @@ describe("decoded text", () => {
 		// "A日本" where the range starts at the second byte of 日
 		const bytes = [0x41, 0x93, 0xfa, 0x96, 0x7b];
 		expect(decode("shift_jis", bytes, { start: 2 })).to.deep.equal(["-", "本", "-"]);
+	});
+
+	it("encodes typed characters in the encoding", () => {
+		const encode = (encoding: string, char: string) =>
+			Array.from(encodeCharacter(encoding, char) ?? []);
+		expect(encode("ascii", "A")).to.deep.equal([0x41]);
+		// Like the editor always has, other characters enter their code as a byte.
+		expect(encode("ascii", "é")).to.deep.equal([0xe9]);
+		expect(encode("ibm037", "A")).to.deep.equal([0xc1]);
+		expect(encode("ibm037", " ")).to.deep.equal([0x40]);
+		expect(encode("windows-1252", "€")).to.deep.equal([0x80]);
+		expect(encode("koi8-r", "ж")).to.deep.equal([0xd6]);
+		expect(encode("utf-8", "é")).to.deep.equal([0xc3, 0xa9]);
+		expect(encode("utf-16le", "😀")).to.deep.equal([0x3d, 0xd8, 0x00, 0xde]);
+		expect(encode("utf-16be", "A")).to.deep.equal([0x00, 0x41]);
+		expect(encode("shift_jis", "A")).to.deep.equal([0x41]);
+		// Characters that the encoding doesn't have, and keys that aren't characters
+		expect(encodeCharacter("shift_jis", "日")).to.equal(undefined);
+		expect(encodeCharacter("windows-1252", "日")).to.equal(undefined);
+		expect(encodeCharacter("utf-8", "Enter")).to.equal(undefined);
 	});
 });

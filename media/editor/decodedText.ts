@@ -133,7 +133,13 @@ interface IDecoder {
 	 * context. `offset` is the file offset of the first byte.
 	 */
 	decode(cells: CellWriter, bytes: Uint8Array, start: number, end: number, offset: number): void;
+	/** Encodes a character, if the encoding has it. */
+	encode(char: string): Uint8Array | undefined;
 }
+
+/** Encodes ASCII characters, for encodings that are supersets of ASCII. */
+const encodeAscii = (char: string) =>
+	char.length === 1 && char.charCodeAt(0) < 0x80 ? Uint8Array.of(char.charCodeAt(0)) : undefined;
 
 /** ASCII, showing printable characters and placeholders for other bytes, as the editor always has. */
 const ascii: IDecoder = {
@@ -148,18 +154,35 @@ const ascii: IDecoder = {
 			}
 		}
 	},
+	// Like the editor always has, typing a character enters its code as a byte.
+	encode: char => (char.length === 1 ? Uint8Array.of(char.charCodeAt(0)) : undefined),
 };
 
 /** Decodes an encoding with one byte per character, from the characters of each byte value. */
-const singleByte = (chars: string): IDecoder => ({
-	lookbehind: 0,
-	lookahead: 0,
-	decode(cells, bytes, start, end) {
-		for (let i = start; i < end; i++) {
-			cells.character(i, 1, chars.charCodeAt(bytes[i]));
-		}
-	},
-});
+const singleByte = (chars: string): IDecoder => {
+	let bytesByChar: Map<string, number> | undefined;
+	return {
+		lookbehind: 0,
+		lookahead: 0,
+		decode(cells, bytes, start, end) {
+			for (let i = start; i < end; i++) {
+				cells.character(i, 1, chars.charCodeAt(bytes[i]));
+			}
+		},
+		encode(char) {
+			if (!bytesByChar) {
+				bytesByChar = new Map();
+				for (let byte = 255; byte >= 0; byte--) {
+					if (chars[byte] !== replacementCharacter) {
+						bytesByChar.set(chars[byte], byte);
+					}
+				}
+			}
+			const byte = bytesByChar.get(char);
+			return byte === undefined ? undefined : Uint8Array.of(byte);
+		},
+	};
+};
 
 /** Gets the characters of each byte value from a single-byte encoding of TextDecoder. */
 const fromTextDecoder = (label: string) =>
@@ -222,6 +245,7 @@ const utf8: IDecoder = {
 			i += length;
 		}
 	},
+	encode: char => new TextEncoder().encode(char),
 };
 
 /** Decodes UTF-16, whose code units start at even file offsets. */
@@ -254,6 +278,14 @@ const utf16 = (littleEndian: boolean): IDecoder => ({
 			}
 			i += 2;
 		}
+	},
+	encode(char) {
+		const bytes = new Uint8Array(char.length * 2);
+		const view = new DataView(bytes.buffer);
+		for (let i = 0; i < char.length; i++) {
+			view.setUint16(i * 2, char.charCodeAt(i), littleEndian);
+		}
+		return bytes;
 	},
 });
 
@@ -313,6 +345,9 @@ const multiByte = (
 				}
 			}
 		},
+		// Browsers can only encode UTF-8, and characters of these encodings are
+		// typed with input methods, which don't type into the hex editor.
+		encode: encodeAscii,
 	};
 };
 
@@ -440,6 +475,13 @@ const getDecoder = (encoding: string): IDecoder => {
 /** Gets how many bytes before and after a range decoding it in the encoding needs. */
 export const getDecodingContext = (encoding: string): { lookbehind: number; lookahead: number } =>
 	getDecoder(encoding);
+
+/**
+ * Encodes a character typed into the decoded text, or returns undefined if the
+ * encoding doesn't have it.
+ */
+export const encodeCharacter = (encoding: string, char: string): Uint8Array | undefined =>
+	[...char].length === 1 ? getDecoder(encoding).encode(char) : undefined;
 
 /**
  * Decodes the bytes between `start` and `end` into cells of the decoded text.

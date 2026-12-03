@@ -30,7 +30,13 @@ import {
 	useIsUnsaved,
 } from "./dataDisplayContext";
 import { DataInspectorAside } from "./dataInspector";
-import { DecodedKind, decodeCells, getDecodingContext, IDecodedCells } from "./decodedText";
+import {
+	DecodedKind,
+	decodeCells,
+	encodeCharacter,
+	getDecodingContext,
+	IDecodedCells,
+} from "./decodedText";
 import { useGlobalHandler, useLastAsyncAtomValue, useSize } from "./hooks";
 import { getNavigationDelta } from "./keyboardNavigation";
 import { getRowSelectionRange } from "./rowSelection";
@@ -880,6 +886,46 @@ const DataCell: React.FC<
 	// Filling in a byte cell requires two octets to be entered. This stores
 	// the first octet, and is reset if the user stops editing.
 	const [firstOctetOfEdit, setFirstOctetOfEdit] = useState<number>();
+
+	/** Enters the bytes of a character typed into the decoded text, in its encoding. */
+	const typeCharacter = (e: React.KeyboardEvent) => {
+		const typed = encodeCharacter(select.store.get(select.decodedTextEncoding), e.key);
+		if (typed === undefined) {
+			return;
+		}
+
+		e.stopPropagation();
+		if (ctx.isReadonly) {
+			setReadonlyWarning(elRef.current);
+			return;
+		}
+
+		if (isAppend) {
+			ctx.edit({ op: HexDocumentEditOp.Insert, value: typed, offset });
+			ctx.focusedElement = ctx.focusedElement?.shift(typed.length);
+		} else if (editMode === HexDocumentEditOp.Insert) {
+			ctx.focusedElement = ctx.focusedElement?.shift(typed.length);
+			ctx.edit({ op: HexDocumentEditOp.Insert, value: typed, offset });
+		} else if (editMode === HexDocumentEditOp.Replace) {
+			ctx.focusedElement = ctx.focusedElement?.shift(typed.length);
+			if (typed.length === 1) {
+				ctx.edit({
+					op: HexDocumentEditOp.Replace,
+					previous: Uint8Array.of(value),
+					value: typed,
+					offset,
+				});
+			} else {
+				// Characters of several bytes replace as many bytes.
+				select
+					.readDisplayedBytes(offset, typed.length)
+					.then(previous =>
+						ctx.edit({ op: HexDocumentEditOp.Replace, previous, value: typed, offset }),
+					);
+			}
+		}
+	};
+
 	const onKeyDown = useCallback(
 		(e: React.KeyboardEvent) => {
 			if (e.metaKey || e.ctrlKey || e.altKey) {
@@ -904,7 +950,11 @@ const DataCell: React.FC<
 					.then(() => ctx.setSelectionRanges([]));
 			}
 
-			let newValue = isChar && e.key.length === 1 ? e.key.charCodeAt(0) : parseHexDigit(e.key);
+			if (isChar) {
+				return typeCharacter(e);
+			}
+
+			let newValue = parseHexDigit(e.key);
 			if (newValue === undefined) {
 				return;
 			}
@@ -917,9 +967,7 @@ const DataCell: React.FC<
 			}
 			// Inserting at eof
 			if (isAppend) {
-				if (isChar) {
-					// b is final
-				} else if (firstOctetOfEdit !== undefined) {
+				if (firstOctetOfEdit !== undefined) {
 					newValue = firstOctetOfEdit | newValue;
 				} else {
 					return setFirstOctetOfEdit(newValue << 4);
@@ -934,10 +982,8 @@ const DataCell: React.FC<
 
 				// Inserting in the middle or at the beginning
 			} else if (editMode === HexDocumentEditOp.Insert) {
-				if (isChar) {
-					ctx.focusedElement = ctx.focusedElement?.shift(1);
-					// Finishes byte insertion
-				} else if (firstOctetOfEdit !== undefined) {
+				// Finishes byte insertion
+				if (firstOctetOfEdit !== undefined) {
 					ctx.edit({
 						op: HexDocumentEditOp.Replace,
 						previous: new Uint8Array([firstOctetOfEdit]),
@@ -959,9 +1005,7 @@ const DataCell: React.FC<
 
 				// Replaces bytes
 			} else if (editMode === HexDocumentEditOp.Replace) {
-				if (isChar) {
-					// b is final
-				} else if (firstOctetOfEdit !== undefined) {
+				if (firstOctetOfEdit !== undefined) {
 					newValue = (firstOctetOfEdit << 4) | newValue;
 				} else {
 					return setFirstOctetOfEdit(newValue);
@@ -977,7 +1021,8 @@ const DataCell: React.FC<
 				});
 			}
 		},
-		[offset, isChar, firstOctetOfEdit, isAppend, editMode],
+		// Replacing a byte reads its value.
+		[offset, isChar, firstOctetOfEdit, isAppend, editMode, value],
 	);
 
 	const onFocus = useCallback(() => {
