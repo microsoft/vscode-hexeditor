@@ -15,20 +15,28 @@ import {
 } from "../../shared/protocol";
 import { binarySearch } from "../../shared/util/binarySearch";
 import { Range } from "../../shared/util/range";
+import {
+	getCellLabel,
+	getGridColumnIndex,
+	getGridEntryByte,
+	getGridRowCount,
+	getGridRowIndex,
+} from "./accessibility";
 import { PasteContext, PastePopup } from "./copyPaste";
 import _style from "./dataDisplay.css";
 import {
+	CellFocus,
 	dataCellCls,
 	FocusedElement,
 	getDataCellElement,
+	useCellFocus,
 	useDisplayContext,
-	useIsFocused,
 	useIsHovered,
 	useIsSelected,
 	useIsUnsaved,
 } from "./dataDisplayContext";
 import { DataInspectorAside } from "./dataInspector";
-import { useGlobalHandler, useLastAsyncAtomValue, useSize } from "./hooks";
+import { useGlobalHandler, useLastAsyncAtomValue, useSize, useUniqueId } from "./hooks";
 import { getNavigationDelta } from "./keyboardNavigation";
 import { getRowSelectionRange } from "./rowSelection";
 import * as select from "./state";
@@ -97,11 +105,12 @@ const useIsActiveRow = (offset: number, columnWidth: number): boolean => {
 };
 
 /** Offset shown in the gutter of a row. Clicking or dragging on it selects whole rows. */
-const RowAddress: React.FC<{ offset: number; columnWidth: number; fileSize: number }> = ({
-	offset,
-	columnWidth,
-	fileSize,
-}) => {
+const RowAddress: React.FC<{
+	id: string;
+	offset: number;
+	columnWidth: number;
+	fileSize: number;
+}> = ({ id, offset, columnWidth, fileSize }) => {
 	const ctx = useDisplayContext();
 	const isActive = useIsActiveRow(offset, columnWidth);
 	// In the diff view, rows show the file offset of their first byte, and
@@ -142,6 +151,7 @@ const RowAddress: React.FC<{ offset: number; columnWidth: number; fileSize: numb
 
 	return (
 		<Address
+			id={id}
 			className={isActive ? style.addressActive : undefined}
 			onMouseDown={onMouseDown}
 			onMouseEnter={onMouseEnter}
@@ -201,7 +211,8 @@ export const DataHeader: React.FC = () => {
 
 	return (
 		<div className={style.header} ref={headerRef}>
-			<div className={style.headerColumns} ref={columnsRef}>
+			{/* Cells are labeled with their offsets, so the column offsets are only shown. */}
+			<div className={style.headerColumns} ref={columnsRef} aria-hidden="true">
 				<DataCellGroup className={style.addressGutter} ref={gutterRef} aria-hidden="true">
 					<Address style={{ visibility: "hidden" }}>00000000</Address>
 				</DataCellGroup>
@@ -232,8 +243,12 @@ export const DataHeader: React.FC = () => {
 const DataInspector: React.FC = () => {
 	const [isInspecting, setIsInspecting] = useState(false);
 	return (
-		<DataCellGroup style={{ position: "relative", flexGrow: 1 }}>
-			{isInspecting ? strings.dataInspector : null}
+		<DataCellGroup
+			style={{ position: "relative", flexGrow: 1 }}
+			role="region"
+			aria-label={strings.dataInspector}
+		>
+			{isInspecting ? <span aria-hidden="true">{strings.dataInspector}</span> : null}
 			<div
 				className={style.dataInspectorWrap}
 				style={{ "--scrollbar-width": `${getScrollDimensions().width}px` } as React.CSSProperties}
@@ -256,8 +271,10 @@ export const DataDisplay: React.FC = () => {
 	const allEditTimeline = useAtomValue(select.allEditTimeline);
 	const unsavedEditIndex = useAtomValue(select.unsavedEditIndex);
 	const setReadonlyWarning = useSetAtom(select.showReadonlyWarningForEl);
+	const showDecodedText = useAtomValue(select.showDecodedText);
 	const ctx = useDisplayContext();
 	const [pasting, setPasting] = useState<PasteContext | undefined>();
+	const descriptionId = useUniqueId("grid-description-");
 
 	useEffect(() => {
 		const l = () => {
@@ -266,6 +283,22 @@ export const DataDisplay: React.FC = () => {
 		};
 		window.addEventListener("mouseup", l, { passive: true });
 		return () => window.removeEventListener("mouseup", l);
+	}, []);
+
+	// Only the cells of the tab stop are in the tab order. While they're
+	// scrolled out of view, the grid takes their place, and focuses a byte
+	// in view when it gets focus.
+	useEffect(() => {
+		const update = (isTabStopRendered: boolean) => {
+			if (isTabStopRendered) {
+				containerRef.current?.removeAttribute("tabindex");
+			} else {
+				containerRef.current?.setAttribute("tabindex", "0");
+			}
+		};
+		update(ctx.isTabStopRendered);
+		const disposable = ctx.onDidChangeIsTabStopRendered(update);
+		return () => disposable.dispose();
 	}, []);
 
 	// Key of a newly focused element to scroll into view horizontally once it's
@@ -389,7 +422,8 @@ export const DataDisplay: React.FC = () => {
 				return;
 			}
 
-			const current = ctx.focusedElement || FocusedElement.zero;
+			// Without a focused byte, such as after a popup closed, continue from the last one.
+			const current = ctx.focusedElement || ctx.tabStop;
 			const delta = getNavigationDelta(e, {
 				byte: current.byte,
 				columnWidth,
@@ -516,6 +550,14 @@ export const DataDisplay: React.FC = () => {
 	const clearPasting = useCallback(() => setPasting(undefined), []);
 
 	const onFocus = (e: React.FocusEvent) => {
+		if (e.target === e.currentTarget) {
+			const byte = getGridEntryByte(store.get(select.offset), fileSize, ctx.isReadonly);
+			if (byte !== undefined) {
+				ctx.focusCell(new FocusedElement(ctx.tabStop.char && showDecodedText, byte));
+			}
+			return;
+		}
+
 		const key = e.target.getAttribute("data-key");
 		if (containerRef.current && key !== null && key === String(pendingHorizontalReveal.current)) {
 			pendingHorizontalReveal.current = undefined;
@@ -524,14 +566,46 @@ export const DataDisplay: React.FC = () => {
 	};
 
 	return (
-		<div ref={containerRef} className={style.dataDisplay} onFocus={onFocus}>
-			<DataRows />
-			<PastePopup context={pasting} hide={clearPasting} />
+		<>
+			<div
+				ref={containerRef}
+				className={style.dataDisplay}
+				onFocus={onFocus}
+				role="grid"
+				aria-label={strings.hexEditor}
+				aria-describedby={descriptionId}
+				aria-rowcount={getGridRowCount(fileSize, columnWidth, ctx.isReadonly)}
+				aria-colcount={showDecodedText ? columnWidth * 2 : columnWidth}
+				aria-multiselectable="true"
+				aria-readonly={ctx.isReadonly || undefined}
+			>
+				<DataRows />
+				<PastePopup context={pasting} hide={clearPasting} />
+			</div>
+			<EditModeDescription id={descriptionId} />
+		</>
+	);
+};
+
+/** Hidden description of the grid, read when focus moves into it, with the edit mode. */
+const EditModeDescription: React.FC<{ id: string }> = ({ id }) => {
+	const ctx = useDisplayContext();
+	const editMode = useAtomValue(select.editMode);
+	const description = ctx.isReadonly
+		? strings.readonlyMode
+		: editMode === HexDocumentEditOp.Replace
+			? strings.replaceMode
+			: strings.insertMode;
+
+	return (
+		<div id={id} hidden>
+			{description}
 		</div>
 	);
 };
 
 const DataRows: React.FC = () => {
+	const ctx = useDisplayContext();
 	const offset = useAtomValue(select.offset);
 	const columnWidth = useAtomValue(select.columnWidth);
 	const showDecodedText = useAtomValue(select.showDecodedText);
@@ -560,6 +634,7 @@ const DataRows: React.FC = () => {
 				columnWidth={columnWidth}
 				showDecodedText={showDecodedText}
 				fileSize={fileSize}
+				isReadonly={ctx.isReadonly}
 				dimensions={dimensions}
 			/>,
 		);
@@ -606,6 +681,7 @@ interface IDataPageProps {
 	// common properties:
 	columnWidth: number;
 	fileSize: number;
+	isReadonly: boolean;
 	showDecodedText: boolean;
 	dimensions: select.IDimensions;
 }
@@ -622,19 +698,34 @@ const DataPage: React.FC<IDataPageProps> = props => (
 const generateRows = (
 	props: IDataPageProps,
 	fn: (offset: number, isRowWithInsertDataCell: boolean) => React.ReactNode,
+	isLoading = false,
 ) => {
 	const rows: React.ReactNode[] = [];
 	let row = (props.rowsStart - props.pageStart) / props.columnWidth;
 	const lastRowIndex = props.columnWidth * Math.floor(props.fileSize / props.columnWidth);
 	for (let i = props.rowsStart; i < props.rowsEnd && i <= lastRowIndex; i += props.columnWidth) {
+		// Rows of a read-only file that's a whole number of rows long end with
+		// an empty row, where editable files have the cell for appending.
+		const hasCells = !isLoading && (i < props.fileSize || !props.isReadonly);
+		const addressId = `row-address-${i}`;
 		rows.push(
 			<div
 				key={i}
 				className={style.dataRow}
 				style={{ top: `${row++ * props.dimensions.rowPxHeight}px` }}
+				role={hasCells ? "row" : undefined}
+				aria-rowindex={hasCells ? getGridRowIndex(i, props.columnWidth) : undefined}
+				// Name rows by their address, rather than by all of their cells.
+				aria-labelledby={hasCells ? addressId : undefined}
+				aria-hidden={hasCells ? undefined : true}
 			>
-				<DataCellGroup className={style.addressGutter}>
-					<RowAddress offset={i} columnWidth={props.columnWidth} fileSize={props.fileSize} />
+				<DataCellGroup className={style.addressGutter} aria-hidden="true">
+					<RowAddress
+						id={addressId}
+						offset={i}
+						columnWidth={props.columnWidth}
+						fileSize={props.fileSize}
+					/>
 				</DataCellGroup>
 				{fn(i, i === lastRowIndex)}
 			</div>,
@@ -646,9 +737,13 @@ const generateRows = (
 
 const LoadingDataRows: React.FC<IDataPageProps> = props => (
 	<>
-		{generateRows(props, () => (
-			<LoadingDataRow width={props.columnWidth} showDecodedText={props.showDecodedText} />
-		))}
+		{generateRows(
+			props,
+			() => (
+				<LoadingDataRow width={props.columnWidth} showDecodedText={props.showDecodedText} />
+			),
+			true,
+		)}
 	</>
 );
 
@@ -685,8 +780,12 @@ const DataCell: React.FC<
 		isChar: boolean;
 		isAppend: boolean;
 		className?: string;
+		/** Accessible name of the cell. */
+		label: string;
+		/** 1-based column of the cell in the grid. */
+		columnIndex: number;
 	}>
-> = ({ offset, value, className, children, isChar, isAppend }) => {
+> = ({ offset, value, className, children, isChar, isAppend, label, columnIndex }) => {
 	const elRef = useRef<HTMLSpanElement | null>(null);
 	const focusedElement = new FocusedElement(isChar, offset);
 	const ctx = useDisplayContext();
@@ -761,7 +860,8 @@ const DataCell: React.FC<
 		[focusedElement.key, offset],
 	);
 
-	const isFocused = useIsFocused(focusedElement);
+	const cellFocus = useCellFocus(focusedElement);
+	const isFocused = (cellFocus & CellFocus.Focused) !== 0;
 	useEffect(() => {
 		if (isFocused) {
 			// Focus may have moved to another byte before this effect ran. Focusing
@@ -907,7 +1007,11 @@ const DataCell: React.FC<
 	return (
 		<span
 			ref={elRef}
-			tabIndex={0}
+			role="gridcell"
+			aria-label={label}
+			aria-colindex={columnIndex}
+			aria-selected={isSelected || undefined}
+			tabIndex={cellFocus & CellFocus.TabStop ? 0 : -1}
 			onFocus={onFocus}
 			onBlur={onBlur}
 			className={clsx(
@@ -942,6 +1046,7 @@ const DataRowContents: React.FC<{
 }> = ({ offset, width, showDecodedText, rawBytes, isRowWithInsertDataCell, decorators }) => {
 	let memoValue = "";
 	const ctx = useDisplayContext();
+	const map = useAtomValue(select.displayOffsets);
 	for (const byte of rawBytes) {
 		memoValue += "," + byte;
 	}
@@ -967,14 +1072,35 @@ const DataRowContents: React.FC<{
 
 			if (value === undefined) {
 				if (isRowWithInsertDataCell && !ctx.isReadonly) {
+					const label = getCellLabel(strings, {
+						value: undefined,
+						fileOffset: map.toFile(boffset),
+						isChar: false,
+					});
 					bytes.push(
-						<DataCell key={i} offset={boffset} isChar={false} isAppend={true} value={value}>
+						<DataCell
+							key={i}
+							offset={boffset}
+							isChar={false}
+							isAppend={true}
+							value={value}
+							label={label}
+							columnIndex={getGridColumnIndex(boffset, width, false)}
+						>
 							+
 						</DataCell>,
 					);
 					if (showDecodedText) {
 						chars.push(
-							<DataCell key={i} offset={boffset} isChar={true} isAppend={true} value={value}>
+							<DataCell
+								key={i}
+								offset={boffset}
+								isChar={true}
+								isAppend={true}
+								value={value}
+								label={label}
+								columnIndex={getGridColumnIndex(boffset, width, true)}
+							>
 								+
 							</DataCell>,
 						);
@@ -989,6 +1115,7 @@ const DataRowContents: React.FC<{
 				continue;
 			}
 
+			const fileOffset = map.toFileByte(boffset);
 			bytes.push(
 				<DataCell
 					key={i}
@@ -997,6 +1124,13 @@ const DataRowContents: React.FC<{
 					isChar={false}
 					isAppend={false}
 					value={value}
+					label={getCellLabel(strings, {
+						value,
+						fileOffset,
+						isChar: false,
+						decorator: decorator?.type,
+					})}
+					columnIndex={getGridColumnIndex(boffset, width, false)}
 				>
 					{value.toString(16).padStart(2, "0").toUpperCase()}
 				</DataCell>,
@@ -1015,6 +1149,13 @@ const DataRowContents: React.FC<{
 							decorator !== undefined && HexDecoratorStyles[decorator.type],
 						)}
 						value={value}
+						label={getCellLabel(strings, {
+							value,
+							fileOffset,
+							isChar: true,
+							decorator: decorator?.type,
+						})}
+						columnIndex={getGridColumnIndex(boffset, width, true)}
 					>
 						{char === undefined ? "." : char}
 					</DataCell>,
@@ -1023,7 +1164,7 @@ const DataRowContents: React.FC<{
 		}
 
 		return { bytes, chars };
-	}, [memoValue, offset, width, decorators, showDecodedText, isRowWithInsertDataCell]);
+	}, [memoValue, offset, width, decorators, showDecodedText, isRowWithInsertDataCell, map]);
 
 	return (
 		<>

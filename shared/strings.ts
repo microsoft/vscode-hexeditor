@@ -40,9 +40,21 @@ export interface ILocalizedStrings {
 	close: string;
 	dataInspector: string;
 	endOfFile: string;
+	hexEditor: string;
+	insertMode: string;
+	replaceMode: string;
+	readonlyMode: string;
+	byteCellLabel: string;
+	appendCellLabel: string;
+	paddingCellLabel: string;
+	insertedCellLabel: string;
+	removedCellLabel: string;
+	spaceCharacter: string;
+	nonPrintableCharacter: string;
 }
 
 export const placeholder1 = "%1%";
+export const placeholder2 = "%2%";
 
 /** Localized strings for the sidebar data inspector webview. */
 export interface IDataInspectorStrings {

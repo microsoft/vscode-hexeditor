@@ -23,7 +23,7 @@ import {
 	ToWebviewMessage,
 } from "../shared/protocol";
 import { deserializeEdits, serializeEdits } from "../shared/serialization";
-import { ILocalizedStrings, placeholder1 } from "../shared/strings";
+import { ILocalizedStrings, placeholder1, placeholder2 } from "../shared/strings";
 import { copyAsFormats, getCopiedBytes } from "./copyAs";
 import { DataInspectorView } from "./dataInspectorView";
 import { disposeAll } from "./dispose";
@@ -430,6 +430,17 @@ export class HexEditorProvider implements vscode.CustomEditorProvider<HexDocumen
 			close: vscode.l10n.t("Close"),
 			dataInspector: vscode.l10n.t("Data Inspector"),
 			endOfFile: vscode.l10n.t("End of File"),
+			hexEditor: vscode.l10n.t("Hex Editor"),
+			insertMode: vscode.l10n.t("Insert mode"),
+			replaceMode: vscode.l10n.t("Replace mode"),
+			readonlyMode: vscode.l10n.t("Read-only"),
+			byteCellLabel: vscode.l10n.t("{0}, offset {1}", placeholder1, placeholder2),
+			appendCellLabel: vscode.l10n.t("End of file, offset {0}", placeholder1),
+			paddingCellLabel: vscode.l10n.t("Padding"),
+			insertedCellLabel: vscode.l10n.t("{0}, inserted", placeholder1),
+			removedCellLabel: vscode.l10n.t("{0}, removed", placeholder1),
+			spaceCharacter: vscode.l10n.t("space"),
+			nonPrintableCharacter: vscode.l10n.t("non-printable"),
 		};
 
 		return /* html */ `

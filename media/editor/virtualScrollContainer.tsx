@@ -311,11 +311,12 @@ export const ScrollBar: React.FC<
 			onLostPointerCapture={endDrag}
 			// Don't move focus or start selecting text.
 			onMouseDown={evt => evt.preventDefault()}
+			// Scrollbars can't be focused. The keyboard scrolls by moving between
+			// bytes, which screen readers follow, so they're only for pointers.
+			aria-hidden="true"
 		>
 			<div
 				className={style.handle}
-				role="scrollbar"
-				aria-orientation={isVertical ? "vertical" : "horizontal"}
 				style={
 					handle && {
 						// We use transform rather than top/height here since it's cheaper to rerender.
