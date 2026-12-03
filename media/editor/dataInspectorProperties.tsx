@@ -178,3 +178,12 @@ addTextDecoder("iso-2022-kr", 2);
 addTextDecoder("shift-jis", 2);
 
 export const inspectableTypes: readonly IInspectableType[] = inspectTypesBuilder;
+
+/**
+ * Gets the types the data inspector shows. A selection is decoded from its
+ * bytes only, so the types wider than it are left out.
+ * @param selected Number of selected bytes that are inspected, or undefined
+ * when inspecting the bytes from the focused byte.
+ */
+export const getInspectableTypes = (selected?: number): readonly IInspectableType[] =>
+	selected === undefined ? inspectableTypes : inspectableTypes.filter(t => t.minBytes <= selected);

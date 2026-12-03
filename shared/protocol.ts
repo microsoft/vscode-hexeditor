@@ -271,6 +271,11 @@ export interface SetInspectByteMessage {
 	type: MessageType.SetInspectByte;
 	/** Undefined if the focused cell isn't a byte of the file, such as padding in the diff view. */
 	offset: number | undefined;
+	/**
+	 * If set, the selected bytes from `offset` to `end` are inspected, rather
+	 * than the bytes from the focused byte at `offset`.
+	 */
+	end?: number;
 }
 
 /** Number of bytes the data inspectors read, enough for the widest inspected type (GUID). */

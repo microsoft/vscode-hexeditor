@@ -3,7 +3,7 @@
  *--------------------------------------------------------*/
 
 import { expect } from "chai";
-import { inspectableTypes } from "../../media/editor/dataInspectorProperties";
+import { getInspectableTypes, inspectableTypes } from "../../media/editor/dataInspectorProperties";
 
 describe("data inspector types", () => {
 	const convert = (label: string, bytes: number[], littleEndian = true) => {
@@ -91,5 +91,31 @@ describe("data inspector types", () => {
 		expect(convert("UTF-8", [0xe2, 0x9c, 0x93, 0x41])).to.equal("✓");
 		expect(convert("UTF-16", [0x41, 0x00, 0x42, 0x00])).to.equal("A");
 		expect(convert("UTF-16", [0x00, 0x41, 0x00, 0x42], false)).to.equal("A");
+	});
+
+	describe("for a selection", () => {
+		const labels = (selected?: number) => getInspectableTypes(selected).map(t => t.label);
+
+		it("shows every type when inspecting from the focused byte", () => {
+			expect(getInspectableTypes()).to.equal(inspectableTypes);
+		});
+
+		it("shows only the types that fit within the selection", () => {
+			expect(labels(2)).to.include.members(["uint8", "uint16", "int16", "float16", "UTF-16"]);
+			expect(labels(2)).not.to.include.members(["uint24", "uint32", "float32", "GUID"]);
+			expect(labels(3)).to.include.members(["uint16", "uint24", "int24"]);
+			expect(labels(3)).not.to.include.members(["uint32", "float32"]);
+			expect(labels(4)).to.include.members(["uint24", "uint32", "int32", "float32"]);
+			expect(labels(4)).not.to.include.members(["uint64", "float64"]);
+			expect(labels(5)).to.deep.equal(labels(4));
+			expect(labels(8)).to.include.members(["uint64", "int64", "float64"]);
+			expect(labels(8)).not.to.include("GUID");
+		});
+
+		it("shows every type for a selection as wide as the widest type", () => {
+			const widest = Math.max(...inspectableTypes.map(t => t.minBytes));
+			expect(getInspectableTypes(widest)).to.deep.equal(inspectableTypes);
+			expect(getInspectableTypes(1000)).to.deep.equal(inspectableTypes);
+		});
 	});
 });
