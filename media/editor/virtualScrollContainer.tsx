@@ -252,8 +252,9 @@ export const ScrollBar: React.FC<
 	}
 > = ({ axis, style: scrollbarStyle, onScroll, minHandleSize = 20, ...rest }) => {
 	const state = { ...rest, minHandleSize };
-	// Set while the handle is dragged, to how far along the handle it was grabbed.
-	const [grabOffset, setGrabOffset] = useState<number>();
+	// Set while the handle is dragged: the pointer dragging it, and how far along
+	// the handle it was grabbed. Other pointers are ignored until it's let go.
+	const [drag, setDrag] = useState<{ pointerId: number; grabOffset: number }>();
 	const handle = getScrollbarHandle(state);
 	const isVertical = axis === "y";
 
@@ -263,6 +264,11 @@ export const ScrollBar: React.FC<
 	};
 
 	const onPointerDown = (evt: React.PointerEvent) => {
+		if (drag) {
+			// Don't let another finger or the mouse take over the drag, or pan.
+			evt.stopPropagation();
+			return;
+		}
 		if (!handle || evt.button !== 0) {
 			return;
 		}
@@ -278,16 +284,20 @@ export const ScrollBar: React.FC<
 
 		evt.stopPropagation();
 		evt.currentTarget.setPointerCapture(evt.pointerId);
-		setGrabOffset(grab);
+		setDrag({ pointerId: evt.pointerId, grabOffset: grab });
 	};
 
 	const onPointerMove = (evt: React.PointerEvent) => {
-		if (grabOffset !== undefined) {
-			onScroll(getScrollPositionForHandle(state, getPointerOffset(evt) - grabOffset));
+		if (drag?.pointerId === evt.pointerId) {
+			onScroll(getScrollPositionForHandle(state, getPointerOffset(evt) - drag.grabOffset));
 		}
 	};
 
-	const endDrag = () => setGrabOffset(undefined);
+	const endDrag = (evt: React.PointerEvent) => {
+		if (drag?.pointerId === evt.pointerId) {
+			setDrag(undefined);
+		}
+	};
 
 	const thickness = isVertical ? getScrollDimensions().width : getScrollDimensions().height;
 	return (
@@ -295,7 +305,7 @@ export const ScrollBar: React.FC<
 			className={clsx(
 				style.scrollbar,
 				isVertical ? style.vertical : style.horizontal,
-				grabOffset !== undefined && style.dragging,
+				drag && style.dragging,
 			)}
 			style={{
 				...scrollbarStyle,
