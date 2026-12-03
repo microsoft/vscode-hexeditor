@@ -51,3 +51,8 @@ select {
 	color: var(--vscode-dropdown-foreground);
 	min-width: 100px;
 }
+
+.selection-note {
+	padding-top: 3px;
+	color: var(--vscode-descriptionForeground);
+}

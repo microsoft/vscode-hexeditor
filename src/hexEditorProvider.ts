@@ -77,7 +77,12 @@ const hasValidOffsets = (message: FromWebviewMessage, pageSize: number): boolean
 				isByteCount(message.offset) && isByteCount(message.bytes) && message.bytes <= pageSize * 2
 			);
 		case MessageType.SetInspectByte:
-			return message.offset === undefined || isByteCount(message.offset);
+			return (
+				message.offset === undefined ||
+				(message.end === undefined
+					? isByteCount(message.offset)
+					: isByteRange(message.offset, message.end))
+			);
 		case MessageType.DoPaste:
 		case MessageType.RequestPaste:
 			return isByteCount(message.offset);
@@ -431,6 +436,7 @@ export class HexEditorProvider implements vscode.CustomEditorProvider<HexDocumen
 			close: vscode.l10n.t("Close"),
 			dataInspector: vscode.l10n.t("Data Inspector"),
 			endOfFile: vscode.l10n.t("End of File"),
+			bytesSelected: vscode.l10n.t("{0} bytes selected", placeholder1),
 		};
 
 		return /* html */ `
@@ -670,11 +676,17 @@ export class HexEditorProvider implements vscode.CustomEditorProvider<HexDocumen
 					this._dataInspectorView.handleEditorMessage({ method: "clear" });
 					break;
 				}
+				// A selection is decoded from its bytes only, so types wider than it aren't shown.
+				const selected = message.end === undefined ? undefined : message.end - message.offset;
 				this._dataInspectorView.handleEditorMessage({
 					method: "update",
 					data: getCorrectArrayBuffer(
-						await document.readBufferWithEdits(message.offset, dataInspectorLookahead),
+						await document.readBufferWithEdits(
+							message.offset,
+							Math.min(selected ?? dataInspectorLookahead, dataInspectorLookahead),
+						),
 					),
+					selected,
 				});
 				break;
 			case MessageType.UpdateEditorSettings:

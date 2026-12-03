@@ -134,6 +134,43 @@ describe("HexEditorProvider", () => {
 		expect(sent[0].data?.byteLength).to.be.at.least(widestType);
 	});
 
+	it("sends the sidebar data inspector only the bytes of an inspected selection (#174)", async () => {
+		const sent: { method: string; data?: ArrayBuffer; selected?: number }[] = [];
+		const dataInspectorView = { handleEditorMessage: (m: (typeof sent)[0]) => sent.push(m) };
+		const provider = new HexEditorProvider(
+			{} as any,
+			{} as any,
+			dataInspectorView as any,
+			{} as any,
+		);
+		const document = new HexDocument(
+			new HexDocumentModel({
+				accessor: await getTestFileAccessor(new Uint8Array(64).map((_, i) => i)),
+				isFiniteSize: true,
+				supportsLengthChanges: true,
+			}),
+			false,
+			0,
+		);
+
+		for (const [offset, end] of [
+			[4, 7],
+			[8, 40],
+		]) {
+			await (provider as any).onMessage(undefined, document, {
+				type: MessageType.SetInspectByte,
+				offset,
+				end,
+			});
+		}
+		document.dispose();
+
+		expect(sent.map(m => ({ ...m, data: Array.from(new Uint8Array(m.data!)) }))).to.deep.equal([
+			{ method: "update", data: [4, 5, 6], selected: 3 },
+			{ method: "update", data: Array.from({ length: 16 }, (_, i) => 8 + i), selected: 32 },
+		]);
+	});
+
 	it("clears the sidebar data inspector for cells that aren't bytes of the file", async () => {
 		const sent: { method: string }[] = [];
 		const dataInspectorView = { handleEditorMessage: (m: (typeof sent)[0]) => sent.push(m) };

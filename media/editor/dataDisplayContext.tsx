@@ -4,6 +4,7 @@ import { HexDocumentEdit } from "../../shared/hexDocumentModel";
 import { MessageType } from "../../shared/protocol";
 import { Range, RangeDirection, getRangeSelectionsFromStack } from "../../shared/util/range";
 import _style from "./dataDisplayContext.css";
+import { getInspectedSelection } from "./inspectedSelection";
 import { IRowSelection } from "./rowSelection";
 import {
 	displayOffsets,
@@ -67,6 +68,8 @@ export class DisplayContext {
 	private readonly focusChangeHandlers = new Map<bigint, (isSelected: boolean) => void>();
 	private readonly focusChangeGenericHandler = new EventEmitter<number | undefined>();
 	private readonly revealColumnEmitter = new EventEmitter<number>();
+	private _inspectedSelection?: Range;
+	private readonly inspectedSelectionEmitter = new EventEmitter<Range | undefined>();
 
 	/**
 	 * If the user is currently selecting data, the 'anchor' byte they started from.
@@ -141,6 +144,19 @@ export class DisplayContext {
 	public readonly onDidChangeAnyFocus = this.focusChangeGenericHandler.addListener;
 
 	/**
+	 * Emitter that fires with the new {@link inspectedSelection}.
+	 */
+	public readonly onDidChangeInspectedSelection = this.inspectedSelectionEmitter.addListener;
+
+	/**
+	 * The selection that the data inspector decodes, if the selection is a
+	 * single run of several bytes. Otherwise, it decodes from the focused byte.
+	 */
+	public get inspectedSelection(): Range | undefined {
+		return this._inspectedSelection;
+	}
+
+	/**
 	 * Emitter that fires with a byte whose column should be scrolled into view.
 	 */
 	public readonly onDidRequestRevealColumn = this.revealColumnEmitter.addListener;
@@ -193,10 +209,9 @@ export class DisplayContext {
 		if (this._focusedByte !== undefined) {
 			this.focusChangeHandlers.get(this._focusedByte.key)?.(true);
 			this.focusChangeGenericHandler.emit(element?.byte);
-			messageHandler.sendEvent({
-				type: MessageType.SetInspectByte,
-				offset: this._focusedByte.byte,
-			});
+			if (!this._inspectedSelection) {
+				this.publishInspected();
+			}
 		}
 	}
 
@@ -285,6 +300,10 @@ export class DisplayContext {
 			});
 		});
 
+		this._inspectedSelection = getInspectedSelection(
+			this.getSelectionRanges(),
+			store.get(displayOffsets),
+		);
 		this.selectionChangeEmitter.addListener(() => this.publishSelections());
 		this.hoverChangeEmitter.addListener(() => {
 			// publishes the new hovered byte
@@ -326,12 +345,38 @@ export class DisplayContext {
 		return selected;
 	}
 
+	/** Tells the extension host which bytes the sidebar data inspector decodes. */
+	private publishInspected() {
+		const selection = this._inspectedSelection;
+		if (selection) {
+			messageHandler.sendEvent({
+				type: MessageType.SetInspectByte,
+				offset: selection.start,
+				end: selection.end,
+			});
+		} else if (this._focusedByte) {
+			messageHandler.sendEvent({
+				type: MessageType.SetInspectByte,
+				offset: this._focusedByte.byte,
+			});
+		}
+	}
+
 	private publishSelections() {
 		// Count the bytes of the file, not the padding in the diff view.
 		const map = store.get(displayOffsets);
+		const ranges = this.getSelectionRanges();
 		let selected = 0;
-		for (const range of this.getSelectionRanges()) {
+		for (const range of ranges) {
 			selected += map.toFile(range.end) - map.toFile(range.start);
+		}
+
+		const inspected = getInspectedSelection(ranges, map);
+		const prev = this._inspectedSelection;
+		if (inspected?.start !== prev?.start || inspected?.end !== prev?.end) {
+			this._inspectedSelection = inspected;
+			this.inspectedSelectionEmitter.emit(inspected);
+			this.publishInspected();
 		}
 
 		setWebviewState(
