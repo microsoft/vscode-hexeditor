@@ -68,6 +68,19 @@
 	border-color: var(--vscode-inputValidation-errorBorder) !important;
 }
 
+.vs-select {
+	background: var(--vscode-dropdown-background);
+	border: 1px solid var(--vscode-dropdown-border);
+	color: var(--vscode-dropdown-foreground);
+	font-family: var(--vscode-font-family);
+	padding: 2px 4px;
+}
+
+.vs-select:focus {
+	outline: 1px solid var(--vscode-focusBorder);
+	outline-offset: -1px;
+}
+
 .vs-progress-indicator {
 	position: absolute;
 	top: 0;

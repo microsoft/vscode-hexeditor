@@ -36,6 +36,8 @@ To make patterns in the data easier to spot, the `hexeditor.byteColors` setting 
 
 The decoded text shows printable ASCII characters, and dots for other bytes. To tell control characters apart, set `hexeditor.renderControlCharacters` to show them, and spaces, as symbols such as `␀`, `␉`, `␊` and `␣`.
 
+Both can also be changed from the settings gear in the top left of the editor.
+
 ## Configuring the Data Inspector
 
 By default, the data inspector is shown just to the right of the data grid (or decoded text if enabled), but it can be configured (via the `hexeditor.inspectorType` setting) to instead show up while hovering over a data cell.

@@ -49,6 +49,11 @@ export const VsTextField = React.forwardRef<
 	</div>
 ));
 
+export const VsSelect: React.FC<React.SelectHTMLAttributes<HTMLSelectElement>> = ({
+	className,
+	...props
+}) => <select {...props} className={clsx(className, style.vsSelect)} />;
+
 export const VsProgressIndicator: React.FC = () => <div className={style.vsProgressIndicator} />;
 
 export const iconButtonSize = 22;
