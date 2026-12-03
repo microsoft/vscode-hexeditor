@@ -20,11 +20,18 @@ export const SettingsGear: React.FC = () => {
 				title={strings.openSettings}
 				className={style.gear}
 				onClick={() => setIsOpen(!isOpen)}
+				aria-haspopup="dialog"
+				aria-expanded={isOpen}
 				ref={setAnchor}
 			>
 				<SettingsGearIcon />
 			</VsIconButton>
-			<VsWidgetPopover anchor={anchor} hide={() => setIsOpen(false)} visible={isOpen}>
+			<VsWidgetPopover
+				anchor={anchor}
+				hide={() => setIsOpen(false)}
+				visible={isOpen}
+				aria-label={strings.settings}
+			>
 				<SettingsContent />
 			</VsWidgetPopover>
 		</>

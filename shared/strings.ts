@@ -62,10 +62,15 @@ export interface ILocalizedStrings {
 	announceUndo: string;
 	announceRedo: string;
 	announceSelected: string;
+	announceMatch: string;
+	matchPosition: string;
+	findReplace: string;
+	settings: string;
 }
 
 export const placeholder1 = "%1%";
 export const placeholder2 = "%2%";
+export const placeholder3 = "%3%";
 
 /** Localized strings for the sidebar data inspector webview. */
 export interface IDataInspectorStrings {

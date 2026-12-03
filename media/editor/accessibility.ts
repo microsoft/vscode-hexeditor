@@ -17,6 +17,16 @@ export const formatString = (template: string, ...args: (string | number)[]): st
 		Number(n) <= args.length ? String(args[Number(n) - 1]) : match,
 	);
 
+/**
+ * Splits a localized string at its placeholders and puts the arguments
+ * between the parts, so that arguments can be rendered as elements.
+ */
+export const formatParts = <T>(template: string, ...args: T[]): (string | T)[] =>
+	template
+		.split(/%(\d)%/)
+		.map((part, i) => (i % 2 ? args[Number(part) - 1] : part))
+		.filter(part => part !== "");
+
 const numberFormat = new Intl.NumberFormat();
 
 /** Formats a byte value the way the hex column shows it, like "0A". */
@@ -223,3 +233,17 @@ export const getHostEditsAnnouncement = (
 			);
 	}
 };
+
+/** Gets the announcement for moving to a search result. */
+export const getMatchAnnouncement = (
+	strings: Pick<ILocalizedStrings, "announceMatch">,
+	index: number,
+	count: number,
+	fileOffset: number,
+): string =>
+	formatString(
+		strings.announceMatch,
+		numberFormat.format(index + 1),
+		numberFormat.format(count),
+		formatOffset(fileOffset),
+	);

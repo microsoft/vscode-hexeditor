@@ -55,7 +55,18 @@ const Editor: React.FC = () => {
 			<div>
 				<p>
 					{strings.openLargeFileWarning}{" "}
-					<a id="open-anyway" role="button" onClick={() => setBypassLargeFile(true)}>
+					<a
+						id="open-anyway"
+						role="button"
+						tabIndex={0}
+						onClick={() => setBypassLargeFile(true)}
+						onKeyDown={e => {
+							if (e.key === "Enter" || e.key === " ") {
+								e.preventDefault();
+								setBypassLargeFile(true);
+							}
+						}}
+					>
 						{strings.openAnyways}
 					</a>
 				</p>

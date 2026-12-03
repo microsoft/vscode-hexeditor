@@ -24,7 +24,7 @@ import {
 	ToWebviewMessage,
 } from "../shared/protocol";
 import { deserializeEdits, serializeEdits } from "../shared/serialization";
-import { ILocalizedStrings, placeholder1, placeholder2 } from "../shared/strings";
+import { ILocalizedStrings, placeholder1, placeholder2, placeholder3 } from "../shared/strings";
 import { copyAsFormats, getCopiedBytes } from "./copyAs";
 import { DataInspectorView } from "./dataInspectorView";
 import { disposeAll } from "./dispose";
@@ -453,6 +453,15 @@ export class HexEditorProvider implements vscode.CustomEditorProvider<HexDocumen
 			announceUndo: vscode.l10n.t("Undo at offset {0}", placeholder1),
 			announceRedo: vscode.l10n.t("Redo at offset {0}", placeholder1),
 			announceSelected: vscode.l10n.t("{0} selected", placeholder1),
+			announceMatch: vscode.l10n.t(
+				"{0} of {1}, offset {2}",
+				placeholder1,
+				placeholder2,
+				placeholder3,
+			),
+			matchPosition: vscode.l10n.t("{0} of {1}", placeholder1, placeholder2),
+			findReplace: vscode.l10n.t("Find / Replace"),
+			settings: vscode.l10n.t("Settings"),
 		};
 
 		return /* html */ `

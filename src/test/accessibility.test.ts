@@ -7,6 +7,7 @@ import { HexDecoratorType } from "../../shared/decorators";
 import { HexDocumentEdit, HexDocumentEditOp } from "../../shared/hexDocumentModel";
 import { SetEditsReason } from "../../shared/protocol";
 import {
+	formatParts,
 	formatString,
 	getCellLabel,
 	getGridColumnIndex,
@@ -14,6 +15,7 @@ import {
 	getGridRowCount,
 	getGridRowIndex,
 	getHostEditsAnnouncement,
+	getMatchAnnouncement,
 	getTypedEditAnnouncement,
 } from "../../media/editor/accessibility";
 
@@ -33,6 +35,7 @@ const strings = {
 	announceUndo: "Undo at offset %1%",
 	announceRedo: "Redo at offset %1%",
 	announcePasted: "Pasted %1% at offset %2%",
+	announceMatch: "%1% of %2%, offset %3%",
 };
 
 describe("accessibility", () => {
@@ -44,6 +47,11 @@ describe("accessibility", () => {
 		it("leaves placeholders without arguments", () => {
 			expect(formatString("%1% of %2%", "a")).to.equal("a of %2%");
 		});
+	});
+
+	it("formatParts puts arguments between the parts of a string", () => {
+		const element = { element: true };
+		expect(formatParts<unknown>("%1% of %2%", "1", element)).to.deep.equal(["1", " of ", element]);
 	});
 
 	describe("getCellLabel", () => {
@@ -178,5 +186,9 @@ describe("accessibility", () => {
 				undefined,
 			);
 		});
+	});
+
+	it("announces which match was found where", () => {
+		expect(getMatchAnnouncement(strings, 0, 12, 0x1a)).to.equal("1 of 12, offset 0x1A");
 	});
 });

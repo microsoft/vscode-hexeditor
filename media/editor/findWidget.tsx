@@ -11,6 +11,7 @@ import Replace from "@vscode/codicons/src/icons/replace.svg";
 import SearchStop from "@vscode/codicons/src/icons/search-stop.svg";
 import { useAtom, useAtomValue } from "jotai";
 import React, { useCallback, useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { HexDocumentEditOp, HexDocumentReplaceEdit } from "../../shared/hexDocumentModel";
 import {
     LiteralSearchQuery,
@@ -21,9 +22,11 @@ import {
 } from "../../shared/protocol";
 import { placeholder1 } from "../../shared/strings";
 import { Range } from "../../shared/util/range";
-import { FocusedElement, dataCellCls, useDisplayContext } from "./dataDisplayContext";
+import { formatParts, formatString, getGridEntryByte, getMatchAnnouncement } from "./accessibility";
+import { announce } from "./announcer";
+import { FocusedElement, useDisplayContext } from "./dataDisplayContext";
 import _style from "./findWidget.css";
-import { usePersistedState } from "./hooks";
+import { useOnChange, usePersistedState } from "./hooks";
 import * as select from "./state";
 import { strings } from "./strings";
 import { clsx, hexDecode, isHexString, parseHexDigit, throwOnUndefinedAccessInDev } from "./util";
@@ -169,9 +172,13 @@ export const FindWidget: React.FC = () => {
 	useEffect(() => {
 		const l = (evt: KeyboardEvent) => {
 			if ((evt.key === "f" || evt.key === "F") && (evt.metaKey || evt.ctrlKey)) {
-				setVisible(true);
-				previouslyFocusedElement.current = ctx.focusedElement;
+				if (ctx.focusedElement) {
+					previouslyFocusedElement.current = ctx.focusedElement;
+				}
+				// The widget is inert until it's rendered as visible.
+				flushSync(() => setVisible(true));
 				textFieldRef.current?.focus();
+				textFieldRef.current?.select();
 				evt.preventDefault();
 			}
 		};
@@ -222,13 +229,23 @@ export const FindWidget: React.FC = () => {
 	]);
 
 	const closeWidget = () => {
+		// Go back to the bytes: to the match the user went to, if any, or else
+		// to where they were if it's still in view, or the first byte in view.
 		const prev = previouslyFocusedElement.current;
-		if (prev !== undefined && select.isByteVisible(dimensions, columnWidth, offset, prev.byte)) {
-			ctx.focusedElement = prev;
-		} else {
-			document.querySelector<HTMLElement>(`.${dataCellCls}`)?.focus();
+		const match = selectedResult !== undefined ? results.results[selectedResult] : undefined;
+		const firstByte = getGridEntryByte(offset, select.store.get(select.fileSize), ctx.isReadonly);
+		if (match) {
+			ctx.focusCell(new FocusedElement(!!prev?.char, match.from));
+		} else if (
+			prev !== undefined &&
+			select.isByteVisible(dimensions, columnWidth, offset, prev.byte)
+		) {
+			ctx.focusCell(prev);
+		} else if (firstByte !== undefined) {
+			ctx.focusCell(new FocusedElement(false, firstByte));
 		}
 
+		previouslyFocusedElement.current = undefined;
 		setVisible(false);
 	};
 
@@ -284,6 +301,14 @@ export const FindWidget: React.FC = () => {
 		const r = results.results[next];
 		revealResult(r);
 		setSelectedResult(next);
+		announce(
+			getMatchAnnouncement(
+				strings,
+				next,
+				results.results.length,
+				select.store.get(select.displayOffsets).toFile(r.from),
+			),
+		);
 	};
 
 	const revealResult = (r: SearchResult) => {
@@ -345,16 +370,41 @@ export const FindWidget: React.FC = () => {
 
 	const toggleFindReplace = useCallback(() => setReplaceVisible(v => !v), []);
 
+	// Tell screen readers how many results there are once a search finishes.
+	useOnChange(results.progress, (progress, previous) => {
+		if (visible && progress === 1 && previous < 1) {
+			announce(
+				results.results.length
+					? formatString(strings.resultCount, selectedFormat.format(results.results.length))
+					: strings.noResults,
+			);
+		}
+	});
+
+	const onWidgetKeyDown = (e: React.KeyboardEvent) => {
+		if (e.key === "Escape" && !e.defaultPrevented) {
+			e.preventDefault();
+			closeWidget();
+		}
+	};
+
 	return (
 		<div
-			tabIndex={visible ? undefined : -1}
 			className={clsx(style.wrapper, visible && style.visible)}
+			role="dialog"
+			aria-label={strings.findReplace}
+			// While it's hidden, the widget is above the window, but its controls
+			// would still be focusable and read by screen readers.
+			inert={!visible}
+			aria-hidden={!visible || undefined}
+			onKeyDown={onWidgetKeyDown}
 		>
 			{results.progress < 1 && <VsProgressIndicator />}
 			{!ctx.isReadonly && (
 				<VsIconButton
 					title={strings.toggleReplace}
 					onClick={toggleFindReplace}
+					aria-expanded={replaceVisible}
 					className={style.replaceToggle}
 				>
 					{replaceVisible ? <ChevronDown /> : <ChevronRight />}
@@ -367,6 +417,7 @@ export const FindWidget: React.FC = () => {
 						ref={textFieldRef}
 						outerClassName={style.textField}
 						placeholder={isBinaryMode ? strings.findBytes : strings.findText}
+						aria-label={isBinaryMode ? strings.findBytes : strings.findText}
 						value={query}
 						onChange={onQueryChange}
 						onKeyDown={onFindKeyDown}
@@ -431,6 +482,7 @@ export const FindWidget: React.FC = () => {
 							onChange={onReplaceChange}
 							onKeyDown={onReplaceKeyDown}
 							placeholder={strings.replace}
+							aria-label={strings.replace}
 							error={typeof replaceOrError === "string" ? replaceOrError : undefined}
 						/>
 						<VsIconButton
@@ -458,6 +510,9 @@ export const FindWidget: React.FC = () => {
 	);
 };
 
+const withKeys = (parts: React.ReactNode[]) =>
+	parts.map((part, i) => <React.Fragment key={i}>{part}</React.Fragment>);
+
 const ResultBadge: React.FC<{
 	results: SearchResultsWithProgress;
 	selectedResult: number | undefined;
@@ -467,8 +522,15 @@ const ResultBadge: React.FC<{
 	const resultCountComponent = results.capped ? (
 		<a
 			role="button"
+			tabIndex={0}
 			title={strings.resultOverflow.replace(placeholder1, results.results.length.toString())}
 			onClick={onUncap}
+			onKeyDown={e => {
+				if (e.key === "Enter" || e.key === " ") {
+					e.preventDefault();
+					onUncap();
+				}
+			}}
 		>
 			{resultCountStr}+
 		</a>
@@ -480,17 +542,19 @@ const ResultBadge: React.FC<{
 
 	return (
 		<div className={style.resultBadge}>
-			{results.progress < 1 ? (
-				strings.foundNResults.replace(placeholder1, resultCountStr)
-			) : !results.results.length ? (
-				strings.noResults
-			) : selectedResult !== undefined ? (
-				<>
-					{selectedFormat.format(selectedResult + 1)} of {resultCountComponent}
-				</>
-			) : (
-				<>{resultCountComponent} results</>
-			)}
+			{results.progress < 1
+				? strings.foundNResults.replace(placeholder1, resultCountStr)
+				: !results.results.length
+					? strings.noResults
+					: selectedResult !== undefined
+						? withKeys(
+								formatParts<React.ReactNode>(
+									strings.matchPosition,
+									selectedFormat.format(selectedResult + 1),
+									resultCountComponent,
+								),
+							)
+						: withKeys(formatParts<React.ReactNode>(strings.resultCount, resultCountComponent))}
 		</div>
 	);
 };
