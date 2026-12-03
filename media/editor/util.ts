@@ -163,6 +163,12 @@ export const parseHexDigit = (s: string): number | undefined => {
 	}
 };
 
+/**
+ * Size of the custom scrollbars when the browser's scrollbars overlay the
+ * content and take no space, as on macOS and touch devices.
+ */
+const overlayScrollbarSize = 10;
+
 /** Calculates the dimensions of the browser scrollbar */
 export const getScrollDimensions = (() => {
 	let value: { width: number; height: number } | undefined;
@@ -174,8 +180,8 @@ export const getScrollDimensions = (() => {
 		const el = document.createElement("div");
 		el.classList.add(style.scrollbar);
 		document.body.appendChild(el);
-		const width = el.offsetWidth - el.clientWidth;
-		const height = el.offsetHeight - el.clientHeight;
+		const width = el.offsetWidth - el.clientWidth || overlayScrollbarSize;
+		const height = el.offsetHeight - el.clientHeight || overlayScrollbarSize;
 		document.body.removeChild(el);
 		value = { width, height };
 		return value;

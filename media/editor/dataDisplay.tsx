@@ -2,7 +2,7 @@
 // Licensed under the MIT license
 
 import { useAtomValue, useSetAtom, useStore } from "jotai";
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { HexDecorator } from "../../shared/decorators";
 import { EditRangeOp, HexDocumentEditOp } from "../../shared/hexDocumentModel";
 import {
@@ -28,7 +28,7 @@ import {
 	useIsUnsaved,
 } from "./dataDisplayContext";
 import { DataInspectorAside } from "./dataInspector";
-import { useGlobalHandler, useLastAsyncAtomValue } from "./hooks";
+import { useGlobalHandler, useLastAsyncAtomValue, useSize } from "./hooks";
 import { getNavigationDelta } from "./keyboardNavigation";
 import { getRowSelectionRange } from "./rowSelection";
 import * as select from "./state";
@@ -60,8 +60,12 @@ const Byte: React.FC<{ value: number }> = ({ value }) => (
 // single character so can be narrower--by this constant multiplier.
 const textCellWidth = 0.7;
 
-const DataCellGroup: React.FC<React.HTMLAttributes<HTMLDivElement>> = ({ children, ...props }) => (
-	<div className={style.dataCellGroup} {...props}>
+const DataCellGroup: React.FC<React.ComponentProps<"div">> = ({
+	children,
+	className,
+	...props
+}) => (
+	<div className={clsx(style.dataCellGroup, className)} {...props}>
 		{children}
 	</div>
 );
@@ -144,32 +148,74 @@ const RowAddress: React.FC<{ offset: number; columnWidth: number; fileSize: numb
 	);
 };
 
+/** Space to show beside a byte that's scrolled into view, enough for the cursor outline. */
+const revealMargin = 4;
+
+/**
+ * Gets where the element is horizontally, relative to the header or rows
+ * containing it, with a margin for scrolling it into view.
+ */
+const getHorizontalSpan = (element: Element, container: Element) => {
+	const rect = element.getBoundingClientRect();
+	const containerLeft = container.getBoundingClientRect().left;
+	return {
+		start: rect.left - containerLeft - revealMargin,
+		end: rect.right - containerLeft + revealMargin,
+	};
+};
+
 export const DataHeader: React.FC = () => {
+	const ctx = useDisplayContext();
 	const editorSettings = useAtomValue(select.editorSettings);
 	const inspectorLocation = useAtomValue(select.dataInspectorLocation);
+	const setColumnsWidth = useSetAtom(select.columnsWidth);
+	const setGutterWidth = useSetAtom(select.addressGutterWidth);
+	const revealHorizontally = useSetAtom(select.revealHorizontally);
+	const headerRef = useRef<HTMLDivElement | null>(null);
+	const columnsRef = useRef<HTMLDivElement | null>(null);
+	const gutterRef = useRef<HTMLDivElement | null>(null);
+	const bytesRef = useRef<HTMLDivElement | null>(null);
+
+	// The header's columns line up with the rows, so they give the widths of the rows.
+	const { width } = useSize(columnsRef);
+	useLayoutEffect(() => setColumnsWidth(width), [width]);
+	const { width: gutterWidth } = useSize(gutterRef);
+	useLayoutEffect(() => setGutterWidth(gutterWidth), [gutterWidth]);
+
+	useEffect(() => {
+		const disposable = ctx.onDidRequestRevealColumn(byte => {
+			const cell = bytesRef.current?.children[byte % editorSettings.columnWidth];
+			if (cell && headerRef.current) {
+				revealHorizontally(getHorizontalSpan(cell, headerRef.current));
+			}
+		});
+		return () => disposable.dispose();
+	}, [editorSettings.columnWidth]);
 
 	return (
-		<div className={style.header}>
-			<DataCellGroup style={{ visibility: "hidden" }} aria-hidden="true">
-				<Address>00000000</Address>
-			</DataCellGroup>
-			<DataCellGroup>
-				{new Array(editorSettings.columnWidth).fill(0).map((_v, i) => (
-					<Byte key={i} value={i & 0xff} />
-				))}
-			</DataCellGroup>
-			{editorSettings.showDecodedText && (
-				// Calculated decoded width so that the Data Inspector is displayed at the right position
-				// Flex-shrink prevents the data inspector overlapping on narrow screens
-				<DataCellGroup
-					style={{
-						width: `calc(var(--cell-size) * ${editorSettings.columnWidth * textCellWidth})`,
-						flexShrink: 0,
-					}}
-				>
-					{strings.decodedText}
+		<div className={style.header} ref={headerRef}>
+			<div className={style.headerColumns} ref={columnsRef}>
+				<DataCellGroup className={style.addressGutter} ref={gutterRef} aria-hidden="true">
+					<Address style={{ visibility: "hidden" }}>00000000</Address>
 				</DataCellGroup>
-			)}
+				<DataCellGroup ref={bytesRef}>
+					{new Array(editorSettings.columnWidth).fill(0).map((_v, i) => (
+						<Byte key={i} value={i & 0xff} />
+					))}
+				</DataCellGroup>
+				{editorSettings.showDecodedText && (
+					// Calculated decoded width so that the Data Inspector is displayed at the right position
+					// Flex-shrink prevents the data inspector overlapping on narrow screens
+					<DataCellGroup
+						style={{
+							width: `calc(var(--cell-size) * ${editorSettings.columnWidth * textCellWidth})`,
+							flexShrink: 0,
+						}}
+					>
+						{strings.decodedText}
+					</DataCellGroup>
+				)}
+			</div>
 			{inspectorLocation === InspectorLocation.Aside && <DataInspector />}
 		</div>
 	);
@@ -195,6 +241,7 @@ export const DataDisplay: React.FC = () => {
 	const containerRef = useRef<HTMLDivElement | null>(null);
 	const setOffset = useSetAtom(select.offset);
 	const setScrollBounds = useSetAtom(select.scrollBounds);
+	const revealHorizontally = useSetAtom(select.revealHorizontally);
 	const columnWidth = useAtomValue(select.columnWidth);
 	const dimensions = useAtomValue(select.dimensions);
 	const fileSize = useAtomValue(select.fileSize);
@@ -214,12 +261,21 @@ export const DataDisplay: React.FC = () => {
 		return () => window.removeEventListener("mouseup", l);
 	}, []);
 
+	// Key of a newly focused element to scroll into view horizontally once it's
+	// rendered and gets DOM focus. Only new focus is revealed, so that focus
+	// coming back to the webview doesn't scroll.
+	const pendingHorizontalReveal = useRef<bigint | undefined>(undefined);
+
 	// When the focused byte changes, make sure it's in view
 	useEffect(() => {
 		const disposable = ctx.onDidChangeAnyFocus(byte => {
 			if (byte === undefined) {
 				return;
 			}
+
+			// Selecting rows in the gutter focuses their first byte, but shouldn't
+			// scroll away from the bytes that are shown.
+			pendingHorizontalReveal.current = ctx.rowSelection ? undefined : ctx.focusedElement?.key;
 
 			const displayedBytes = select.getDisplayedBytes(dimensions, columnWidth);
 			const byteRowStart = select.startOfRowContainingByte(byte, columnWidth);
@@ -452,8 +508,16 @@ export const DataDisplay: React.FC = () => {
 
 	const clearPasting = useCallback(() => setPasting(undefined), []);
 
+	const onFocus = (e: React.FocusEvent) => {
+		const key = e.target.getAttribute("data-key");
+		if (containerRef.current && key !== null && key === String(pendingHorizontalReveal.current)) {
+			pendingHorizontalReveal.current = undefined;
+			revealHorizontally(getHorizontalSpan(e.target, containerRef.current));
+		}
+	};
+
 	return (
-		<div ref={containerRef} className={style.dataDisplay}>
+		<div ref={containerRef} className={style.dataDisplay} onFocus={onFocus}>
 			<DataRows />
 			<PastePopup context={pasting} hide={clearPasting} />
 		</div>
@@ -562,7 +626,7 @@ const generateRows = (
 				className={style.dataRow}
 				style={{ top: `${row++ * props.dimensions.rowPxHeight}px` }}
 			>
-				<DataCellGroup>
+				<DataCellGroup className={style.addressGutter}>
 					<RowAddress offset={i} columnWidth={props.columnWidth} fileSize={props.fileSize} />
 				</DataCellGroup>
 				{fn(i, i === lastRowIndex)}
@@ -696,7 +760,8 @@ const DataCell: React.FC<
 			// Focus may have moved to another byte before this effect ran. Focusing
 			// this cell then would make it the focused byte again through onFocus.
 			if (document.hasFocus() && ctx.focusedElement?.key === focusedElement.key) {
-				elRef.current?.focus();
+				// The display scrolls to the byte itself, so the browser shouldn't.
+				elRef.current?.focus({ preventScroll: true });
 			}
 		} else {
 			setFirstOctetOfEdit(undefined);

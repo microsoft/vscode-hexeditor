@@ -28,7 +28,8 @@ import {
 import { deserializeEdits, serializeEdits } from "../../shared/serialization";
 import { binarySearch } from "../../shared/util/binarySearch";
 import { Range } from "../../shared/util/range";
-import { clamp } from "./util";
+import { getRevealScrollPosition } from "./scrolling";
+import { clamp, getScrollDimensions } from "./util";
 
 const acquireVsCodeApi: () => {
 	postMessage(msg: unknown): void;
@@ -230,8 +231,69 @@ export interface IDimensions {
 	rowPxHeight: number;
 }
 
-/** Information about the window and layout size */
-export const dimensions = atom<IDimensions>({ width: 0, height: 0, rowPxHeight: 24 });
+/** Size of the window, and the height of a row. */
+export const windowDimensions = atom<IDimensions>({ width: 0, height: 0, rowPxHeight: 24 });
+
+/**
+ * Width of the address gutter, bytes, and decoded text, in px. It's measured
+ * from the header, whose columns line up with the rows.
+ */
+export const columnsWidth = atom(0);
+
+/** Width of the rows that's visible, left of the vertical scrollbar, in px. */
+export const visibleColumnsWidth = atom(
+	get => get(windowDimensions).width - getScrollDimensions().width,
+);
+
+/**
+ * Width of the address gutter, which stays in place while the rest of the
+ * header and rows scroll under it, in px.
+ */
+export const addressGutterWidth = atom(0);
+
+/** How far the header and rows can be scrolled horizontally, in px. */
+export const maxScrollLeft = atom(get => Math.max(0, get(columnsWidth) - get(visibleColumnsWidth)));
+
+const hasHorizontalScrollbar = atom(get => get(maxScrollLeft) > 0);
+
+/**
+ * Information about the layout size. The height leaves out the horizontal
+ * scrollbar, when it's shown, so rows behind it don't count as displayed.
+ */
+export const dimensions = atom(get => {
+	const d = get(windowDimensions);
+	return get(hasHorizontalScrollbar)
+		? { ...d, height: d.height - getScrollDimensions().height }
+		: d;
+});
+
+const scrollLeftBase = atom(0);
+
+const clampScrollLeft = (get: Getter, value: number) => clamp(0, value, get(maxScrollLeft));
+
+/**
+ * How far the header and rows are scrolled horizontally, in px. It's always
+ * kept in range, so shrinking the content or growing the window never leaves
+ * blank space on the right.
+ */
+export const scrollLeft = atom(
+	get => clampScrollLeft(get, get(scrollLeftBase)),
+	(get, set, update: SetStateAction<number>) => {
+		const prev = clampScrollLeft(get, get(scrollLeftBase));
+		set(scrollLeftBase, clampScrollLeft(get, applyUpdate(update, prev)));
+	},
+);
+
+/** Scrolls horizontally as little as possible to show the rows from `start` to `end` px. */
+export const revealHorizontally = atom(null, (get, set, span: { start: number; end: number }) =>
+	set(scrollLeft, left =>
+		getRevealScrollPosition(
+			{ position: left, size: get(visibleColumnsWidth), covered: get(addressGutterWidth) },
+			span.start,
+			span.end,
+		),
+	),
+);
 
 /** Gets the number of bytes visible in the window. */
 export const getDisplayedBytes = (d: IDimensions, columnWidth: number): number =>
@@ -266,16 +328,17 @@ export const offset = atom(
 	},
 );
 
-let stashedOffset: number | undefined;
+let stashed: { offset: number; scrollLeft: number } | undefined;
 
 onHostMessage(MessageType.StashDisplayedOffset, () => {
-	stashedOffset = store.get(offsetBase);
+	stashed = { offset: store.get(offsetBase), scrollLeft: store.get(scrollLeft) };
 });
 
 onHostMessage(MessageType.PopDisplayedOffset, () => {
-	if (stashedOffset !== undefined) {
-		store.set(offsetBase, stashedOffset);
-		stashedOffset = undefined;
+	if (stashed !== undefined) {
+		store.set(offsetBase, stashed.offset);
+		store.set(scrollLeft, stashed.scrollLeft);
+		stashed = undefined;
 	}
 });
 
