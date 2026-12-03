@@ -91,7 +91,8 @@ describe("HexEditorProvider guards", () => {
 				type: MessageType.RequestPaste,
 				offset: 0,
 				text: "01 02",
-				data: new Uint8Array([1, 2]),
+				intoDecodedText: false,
+				copyType: CopyFormat.HexOctets,
 				mode: PasteMode.Insert,
 			});
 		} finally {
@@ -127,7 +128,8 @@ describe("HexEditorProvider guards", () => {
 				type: MessageType.RequestPaste,
 				offset: -1,
 				text: "09",
-				data: new Uint8Array([9]),
+				intoDecodedText: false,
+				copyType: CopyFormat.HexOctets,
 				mode: PasteMode.Insert,
 			},
 			{

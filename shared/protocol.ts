@@ -306,8 +306,10 @@ export interface RequestPasteMessage {
 	type: MessageType.RequestPaste;
 	offset: number;
 	text: string;
-	/** The bytes the paste popup starts out decoding the text to, where it's pasted. */
-	data: Uint8Array;
+	/** Whether the text is pasted into the decoded text, which the paste popup decodes it for. */
+	intoDecodedText: boolean;
+	/** The copy format, which the paste popup also decodes the text for. */
+	copyType: CopyFormat;
 	mode: PasteMode;
 }
 

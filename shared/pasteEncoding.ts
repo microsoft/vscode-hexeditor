@@ -2,7 +2,7 @@
 // Licensed under the MIT license
 
 import * as base64 from "js-base64";
-import { CopyFormat } from "../../shared/protocol";
+import { CopyFormat } from "./protocol";
 
 /** Ways the paste popup can decode pasted text into bytes. */
 export const enum PasteEncoding {

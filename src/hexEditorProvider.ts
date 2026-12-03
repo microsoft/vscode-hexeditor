@@ -8,6 +8,7 @@ import {
 	HexDocumentEditOp,
 	HexDocumentEditReference,
 } from "../shared/hexDocumentModel";
+import { decodePasteByDefault } from "../shared/pasteEncoding";
 import {
 	CopyFormat,
 	dataInspectorLookahead,
@@ -565,16 +566,22 @@ export class HexEditorProvider implements vscode.CustomEditorProvider<HexDocumen
 				// asking if the text decodes by default to the bytes that were copied,
 				// which pastes the same bytes wherever the text came from.
 				const copied = getCopiedBytes(message.text);
-				const { data } = message;
-				if (copied?.length !== data.length || !copied.every((b, i) => b === data[i])) {
+				const data =
+					copied && decodePasteByDefault(message.text, message.intoDecodedText, message.copyType);
+				if (!data || copied.length !== data.length || !copied.every((b, i) => b === data[i])) {
 					return { type: MessageType.PasteResult, pasted: false };
 				}
 				// Bytes can't be inserted into fixed-size documents such as debug memory.
 				const mode = document.supportsLengthChanges ? message.mode : PasteMode.Replace;
-				await this.paste(messaging, document, message.offset, message.data, mode);
+				await this.paste(messaging, document, message.offset, data, mode);
 				return { type: MessageType.PasteResult, pasted: true };
 			}
 			case MessageType.DoCopy: {
+				// Keep the clipboard if no bytes are selected, such as only padding in the diff view.
+				if (!message.selections.some(([from, to]) => to > from)) {
+					return;
+				}
+
 				// The selection is in offsets of the edited document, so copy what the editor shows.
 				const parts = await Promise.all(
 					message.selections
