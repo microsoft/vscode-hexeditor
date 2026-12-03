@@ -13,7 +13,7 @@ import {
 } from "../../shared/protocol";
 import { binarySearch } from "../../shared/util/binarySearch";
 import { Range } from "../../shared/util/range";
-import { PastePopup } from "./copyPaste";
+import { PasteContext, PastePopup } from "./copyPaste";
 import _style from "./dataDisplay.css";
 import {
 	dataCellCls,
@@ -201,9 +201,7 @@ export const DataDisplay: React.FC = () => {
 	const unsavedEditIndex = useAtomValue(select.unsavedEditIndex);
 	const setReadonlyWarning = useSetAtom(select.showReadonlyWarningForEl);
 	const ctx = useDisplayContext();
-	const [pasting, setPasting] = useState<
-		{ target: HTMLElement; offset: number; data: string } | undefined
-	>();
+	const [pasting, setPasting] = useState<PasteContext | undefined>();
 
 	useEffect(() => {
 		const l = () => {
@@ -386,8 +384,9 @@ export const DataDisplay: React.FC = () => {
 		}
 
 		const pasteData = evt.clipboardData?.getData("text");
-		if (pasteData && ctx.focusedElement) {
-			setPasting({ target, offset: ctx.focusedElement.byte, data: pasteData });
+		const focused = ctx.focusedElement;
+		if (pasteData && focused) {
+			setPasting({ target, offset: focused.byte, data: pasteData, intoDecodedText: focused.char });
 		}
 	});
 
