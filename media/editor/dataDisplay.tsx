@@ -6,6 +6,7 @@ import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSta
 import { HexDecorator } from "../../shared/decorators";
 import { EditRangeOp, HexDocumentEditOp } from "../../shared/hexDocumentModel";
 import {
+	ByteColors,
 	CopyFormat,
 	DeleteAcceptedMessage,
 	InspectorLocation,
@@ -15,6 +16,7 @@ import {
 } from "../../shared/protocol";
 import { binarySearch } from "../../shared/util/binarySearch";
 import { Range } from "../../shared/util/range";
+import { getByteColorGroup } from "./byteColors";
 import { PasteContext, PastePopup } from "./copyPaste";
 import _style from "./dataDisplay.css";
 import {
@@ -28,6 +30,13 @@ import {
 	useIsUnsaved,
 } from "./dataDisplayContext";
 import { DataInspectorAside } from "./dataInspector";
+import {
+	DecodedKind,
+	decodeCells,
+	encodeCharacter,
+	getDecodingContext,
+	IDecodedCells,
+} from "./decodedText";
 import { useGlobalHandler, useLastAsyncAtomValue, useSize } from "./hooks";
 import { getNavigationDelta } from "./keyboardNavigation";
 import { getRowSelectionRange } from "./rowSelection";
@@ -36,7 +45,6 @@ import { strings } from "./strings";
 import {
 	clamp,
 	clsx,
-	getAsciiCharacter,
 	getScrollDimensions,
 	HexDecoratorStyles,
 	isMac,
@@ -45,6 +53,56 @@ import {
 } from "./util";
 
 const style = throwOnUndefinedAccessInDev(_style);
+
+/** Classes of the cells for each byte value. */
+interface IByteCellStyles {
+	byteClasses: readonly (string | undefined)[];
+	/** Classes of decoded text cells that show a character. */
+	characterClasses: readonly (string | undefined)[];
+	/** Classes of decoded text cells that show a symbol, which are dimmer. */
+	symbolClasses: readonly (string | undefined)[];
+}
+
+const byteCellStyles = new Map<string, IByteCellStyles>();
+
+/**
+ * Gets the classes of cells by byte value, so that rendering a cell is a
+ * lookup. The tables are built once for each setting.
+ */
+const getByteCellStyles = (byteColors: ByteColors): IByteCellStyles => {
+	let styles = byteCellStyles.get(byteColors);
+	if (styles) {
+		return styles;
+	}
+
+	const byteClasses: (string | undefined)[] = [];
+	const characterClasses: (string | undefined)[] = [];
+	const symbolClasses: (string | undefined)[] = [];
+	for (let value = 0; value < 256; value++) {
+		const group = getByteColorGroup(byteColors, value);
+		// Zeros are dimmed like the symbols in the decoded text, and other bytes
+		// get the color of their group.
+		const colorClass =
+			group === undefined
+				? undefined
+				: group === "zero"
+					? style.byteZero
+					: clsx(style.byteColor, style[toClassName(`byte-${group}`)]);
+		byteClasses[value] = colorClass;
+		characterClasses[value] = colorClass;
+		symbolClasses[value] =
+			group === undefined || group === "zero"
+				? style.nonGraphicChar
+				: clsx(colorClass, style.nonGraphicChar);
+	}
+	styles = { byteClasses, characterClasses, symbolClasses };
+	byteCellStyles.set(byteColors, styles);
+	return styles;
+};
+
+/** Converts a CSS class name to the camel case name that CSS modules export. */
+const toClassName = (cssClass: string) =>
+	cssClass.replace(/-([a-z0-9])/g, (_, c: string) => c.toUpperCase());
 
 const EmptyDataCell = () => (
 	<span className={dataCellCls} aria-hidden style={{ visibility: "hidden" }}>
@@ -656,9 +714,58 @@ const LoadingDataRows: React.FC<IDataPageProps> = props => (
 	</>
 );
 
+const noBytes = new Uint8Array(0);
+
+/**
+ * Decodes the page's bytes for the decoded text. Characters can cross into the
+ * next or previous pages, so this also reads the end of the previous page and
+ * the start of the next one, if the encoding needs them. The page is shown
+ * while they load, and decoded again once they do.
+ */
+const useDecodedText = (
+	props: IDataPageProps,
+	data: Uint8Array | undefined,
+): IDecodedCells | undefined => {
+	const encoding = useAtomValue(select.decodedTextEncoding);
+	const renderControlCharacters = useAtomValue(select.renderControlCharacters);
+	const pageSize = useAtomValue(select.dataPageSize);
+	const { lookbehind, lookahead } = getDecodingContext(encoding);
+	const hasPrevious = props.showDecodedText && lookbehind > 0 && props.pageNo > 0;
+	const hasNext = props.showDecodedText && lookahead > 0 && data?.length === pageSize;
+	// Reading the page itself when its neighbors aren't needed avoids reading more pages.
+	const previous = useLastAsyncAtomValue(
+		select.editedDataPages(hasPrevious ? props.pageNo - 1 : props.pageNo),
+	);
+	const next = useLastAsyncAtomValue(
+		select.editedDataPages(hasNext ? props.pageNo + 1 : props.pageNo),
+	);
+
+	return useMemo(() => {
+		if (!data || !props.showDecodedText) {
+			return undefined;
+		}
+
+		const before = (hasPrevious && previous?.subarray(-lookbehind)) || noBytes;
+		const after = (hasNext && next?.subarray(0, lookahead)) || noBytes;
+		const bytes = new Uint8Array(before.length + data.length + after.length);
+		bytes.set(before);
+		bytes.set(data, before.length);
+		bytes.set(after, before.length + data.length);
+		return decodeCells(
+			encoding,
+			renderControlCharacters,
+			bytes,
+			before.length,
+			before.length + data.length,
+			props.pageStart - before.length,
+		);
+	}, [data, previous, next, hasPrevious, hasNext, encoding, renderControlCharacters]);
+};
+
 const DataPageContents: React.FC<IDataPageProps> = props => {
 	const decorators = useAtomValue(select.decoratorsPage(props.pageNo));
 	const data = useLastAsyncAtomValue(select.editedDataPages(props.pageNo));
+	const decoded = useDecodedText(props, data);
 	if (data === undefined) {
 		return <LoadingDataRows {...props} />;
 	}
@@ -673,7 +780,8 @@ const DataPageContents: React.FC<IDataPageProps> = props => {
 						offset - props.pageStart + props.columnWidth,
 					)}
 					width={props.columnWidth}
-					showDecodedText={props.showDecodedText}
+					decoded={decoded}
+					decodedStart={offset - props.pageStart}
 					isRowWithInsertDataCell={isRowWithInsertDataCell}
 					decorators={decorators}
 				/>
@@ -782,6 +890,46 @@ const DataCell: React.FC<
 	// Filling in a byte cell requires two octets to be entered. This stores
 	// the first octet, and is reset if the user stops editing.
 	const [firstOctetOfEdit, setFirstOctetOfEdit] = useState<number>();
+
+	/** Enters the bytes of a character typed into the decoded text, in its encoding. */
+	const typeCharacter = (e: React.KeyboardEvent) => {
+		const typed = encodeCharacter(select.store.get(select.decodedTextEncoding), e.key);
+		if (typed === undefined) {
+			return;
+		}
+
+		e.stopPropagation();
+		if (ctx.isReadonly) {
+			setReadonlyWarning(elRef.current);
+			return;
+		}
+
+		if (isAppend) {
+			ctx.edit({ op: HexDocumentEditOp.Insert, value: typed, offset });
+			ctx.focusedElement = ctx.focusedElement?.shift(typed.length);
+		} else if (editMode === HexDocumentEditOp.Insert) {
+			ctx.focusedElement = ctx.focusedElement?.shift(typed.length);
+			ctx.edit({ op: HexDocumentEditOp.Insert, value: typed, offset });
+		} else if (editMode === HexDocumentEditOp.Replace) {
+			ctx.focusedElement = ctx.focusedElement?.shift(typed.length);
+			if (typed.length === 1) {
+				ctx.edit({
+					op: HexDocumentEditOp.Replace,
+					previous: Uint8Array.of(value),
+					value: typed,
+					offset,
+				});
+			} else {
+				// Characters of several bytes replace as many bytes.
+				select
+					.readDisplayedBytes(offset, typed.length)
+					.then(previous =>
+						ctx.edit({ op: HexDocumentEditOp.Replace, previous, value: typed, offset }),
+					);
+			}
+		}
+	};
+
 	const onKeyDown = useCallback(
 		(e: React.KeyboardEvent) => {
 			if (e.metaKey || e.ctrlKey || e.altKey) {
@@ -806,7 +954,11 @@ const DataCell: React.FC<
 					.then(() => ctx.setSelectionRanges([]));
 			}
 
-			let newValue = isChar && e.key.length === 1 ? e.key.charCodeAt(0) : parseHexDigit(e.key);
+			if (isChar) {
+				return typeCharacter(e);
+			}
+
+			let newValue = parseHexDigit(e.key);
 			if (newValue === undefined) {
 				return;
 			}
@@ -819,9 +971,7 @@ const DataCell: React.FC<
 			}
 			// Inserting at eof
 			if (isAppend) {
-				if (isChar) {
-					// b is final
-				} else if (firstOctetOfEdit !== undefined) {
+				if (firstOctetOfEdit !== undefined) {
 					newValue = firstOctetOfEdit | newValue;
 				} else {
 					return setFirstOctetOfEdit(newValue << 4);
@@ -836,10 +986,8 @@ const DataCell: React.FC<
 
 				// Inserting in the middle or at the beginning
 			} else if (editMode === HexDocumentEditOp.Insert) {
-				if (isChar) {
-					ctx.focusedElement = ctx.focusedElement?.shift(1);
-					// Finishes byte insertion
-				} else if (firstOctetOfEdit !== undefined) {
+				// Finishes byte insertion
+				if (firstOctetOfEdit !== undefined) {
 					ctx.edit({
 						op: HexDocumentEditOp.Replace,
 						previous: new Uint8Array([firstOctetOfEdit]),
@@ -861,9 +1009,7 @@ const DataCell: React.FC<
 
 				// Replaces bytes
 			} else if (editMode === HexDocumentEditOp.Replace) {
-				if (isChar) {
-					// b is final
-				} else if (firstOctetOfEdit !== undefined) {
+				if (firstOctetOfEdit !== undefined) {
 					newValue = (firstOctetOfEdit << 4) | newValue;
 				} else {
 					return setFirstOctetOfEdit(newValue);
@@ -879,7 +1025,8 @@ const DataCell: React.FC<
 				});
 			}
 		},
-		[offset, isChar, firstOctetOfEdit, isAppend, editMode],
+		// Replacing a byte reads its value.
+		[offset, isChar, firstOctetOfEdit, isAppend, editMode, value],
 	);
 
 	const onFocus = useCallback(() => {
@@ -936,23 +1083,54 @@ const DataCell: React.FC<
 	);
 };
 
+/** Classes of spans that show a character across the cells of its bytes, by the number of cells. */
+const decodedSpanClasses = [
+	undefined,
+	style.decodedSpan1,
+	style.decodedSpan2,
+	style.decodedSpan3,
+	style.decodedSpan4,
+];
+
+/** Shows text across several cells of the decoded text, starting at the cell it's in. */
+const DecodedSpan: React.FC<{ cells: number; text: string }> = ({ cells, text }) => (
+	<span className={clsx(style.decodedSpan, decodedSpanClasses[Math.min(cells, 4)])}>{text}</span>
+);
+
 const DataRowContents: React.FC<{
 	offset: number;
 	width: number;
-	showDecodedText: boolean;
 	rawBytes: Uint8Array;
+	/** Decoded text of the page, if it's shown. */
+	decoded: IDecodedCells | undefined;
+	/** Index of the row's first byte in the decoded text. */
+	decodedStart: number;
 	isRowWithInsertDataCell: boolean;
 	decorators: HexDecorator[];
-}> = ({ offset, width, showDecodedText, rawBytes, isRowWithInsertDataCell, decorators }) => {
+}> = ({ offset, width, rawBytes, decoded, decodedStart, isRowWithInsertDataCell, decorators }) => {
 	let memoValue = "";
 	const ctx = useDisplayContext();
-	for (const byte of rawBytes) {
-		memoValue += "," + byte;
+	const cellStyles = getByteCellStyles(useAtomValue(select.byteColors));
+	const showDecodedText = decoded !== undefined;
+	for (let i = 0; i < rawBytes.length; i++) {
+		memoValue += "," + rawBytes[i];
+		if (decoded) {
+			const cell = decodedStart + i;
+			memoValue += decoded.text[cell] + decoded.kinds[cell] + decoded.lengths[cell];
+		}
 	}
 
 	const { bytes, chars } = useMemo(() => {
 		const bytes: React.ReactElement[] = [];
 		const chars: React.ReactElement[] = [];
+		let leadingContinuations = 0;
+		while (
+			decoded &&
+			leadingContinuations < rawBytes.length &&
+			decoded.kinds[decodedStart + leadingContinuations] === DecodedKind.Continuation
+		) {
+			leadingContinuations++;
+		}
 		const searcher = binarySearch<HexDecorator>(d => d.range.end);
 		let j = searcher(offset, decorators);
 		for (let i = 0; i < width; i++) {
@@ -996,7 +1174,10 @@ const DataRowContents: React.FC<{
 			bytes.push(
 				<DataCell
 					key={i}
-					className={clsx(decorator !== undefined && HexDecoratorStyles[decorator.type])}
+					className={clsx(
+						cellStyles.byteClasses[value],
+						decorator !== undefined && HexDecoratorStyles[decorator.type],
+					)}
 					offset={boffset}
 					isChar={false}
 					isAppend={false}
@@ -1006,8 +1187,19 @@ const DataRowContents: React.FC<{
 				</DataCell>,
 			);
 
-			if (showDecodedText) {
-				const char = getAsciiCharacter(value);
+			if (decoded) {
+				const cell = decodedStart + i;
+				const kind = decoded.kinds[cell];
+				const length = decoded.lengths[cell];
+				let span: React.ReactNode;
+				if (length > 1) {
+					// Characters of several bytes are shown across their cells in the row.
+					span = <DecodedSpan cells={Math.min(length, width - i)} text={decoded.text[cell]} />;
+				} else if (i === 0 && leadingContinuations > 0) {
+					// The rest of a character that started on an earlier row.
+					span = <DecodedSpan cells={leadingContinuations} text="" />;
+				}
+
 				chars.push(
 					<DataCell
 						key={i}
@@ -1015,19 +1207,22 @@ const DataRowContents: React.FC<{
 						isChar={true}
 						isAppend={false}
 						className={clsx(
-							char === undefined ? style.nonGraphicChar : undefined,
+							kind === DecodedKind.Symbol
+								? cellStyles.symbolClasses[value]
+								: cellStyles.characterClasses[value],
+							span !== undefined && style.decodedSpanStart,
 							decorator !== undefined && HexDecoratorStyles[decorator.type],
 						)}
 						value={value}
 					>
-						{char === undefined ? "." : char}
+						{span ?? decoded.text[cell]}
 					</DataCell>,
 				);
 			}
 		}
 
 		return { bytes, chars };
-	}, [memoValue, offset, width, decorators, showDecodedText, isRowWithInsertDataCell]);
+	}, [memoValue, offset, width, decorators, showDecodedText, isRowWithInsertDataCell, cellStyles]);
 
 	return (
 		<>

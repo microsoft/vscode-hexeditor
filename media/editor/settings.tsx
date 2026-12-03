@@ -1,12 +1,13 @@
 import SettingsGearIcon from "@vscode/codicons/src/icons/settings-gear.svg";
-import { useAtom } from "jotai";
+import { useAtom, useAtomValue, useSetAtom } from "jotai";
 import React, { useState } from "react";
-import { maxColumnWidth } from "../../shared/protocol";
+import { ByteColors, maxColumnWidth } from "../../shared/protocol";
 import _style from "./settings.css";
+import { decodedTextEncodings } from "./decodedText";
 import * as select from "./state";
 import { strings } from "./strings";
 import { throwOnUndefinedAccessInDev } from "./util";
-import { VsIconButton, VsTextField, VsWidgetPopover } from "./vscodeUi";
+import { VsIconButton, VsSelect, VsTextField, VsWidgetPopover } from "./vscodeUi";
 
 const style = throwOnUndefinedAccessInDev(_style);
 
@@ -34,7 +35,10 @@ export const SettingsGear: React.FC = () => {
 const SettingsContent: React.FC = () => (
 	<div className={style.content}>
 		<TextCheckbox />
+		<EncodingSelect />
 		<ColumnWidth />
+		<ByteColorsSelect />
+		<ControlCharactersCheckbox />
 	</div>
 );
 
@@ -77,6 +81,76 @@ const ColumnWidth: React.FC = () => {
 				style={{ width: 40 }}
 				onChange={updateColumnWidth}
 			/>
+		</>
+	);
+};
+
+const byteColorsOptions: readonly [ByteColors, string][] = [
+	[ByteColors.None, strings.byteColorsNone],
+	[ByteColors.DimZeros, strings.byteColorsDimZeros],
+	[ByteColors.Categories, strings.byteColorsCategories],
+	[ByteColors.Rainbow, strings.byteColorsRainbow],
+];
+
+const ByteColorsSelect: React.FC = () => {
+	const [settings, updateSettings] = useAtom(select.editorSettings);
+
+	return (
+		<>
+			<label htmlFor="byte-colors">{strings.byteColors}</label>
+			<VsSelect
+				id="byte-colors"
+				value={settings.byteColors ?? ByteColors.None}
+				onChange={evt =>
+					updateSettings(s => ({ ...s, byteColors: evt.target.value as ByteColors }))
+				}
+			>
+				{byteColorsOptions.map(([value, label]) => (
+					<option key={value} value={value}>
+						{label}
+					</option>
+				))}
+			</VsSelect>
+		</>
+	);
+};
+
+const ControlCharactersCheckbox: React.FC = () => {
+	const [settings, updateSettings] = useAtom(select.editorSettings);
+
+	return (
+		<>
+			<label htmlFor="control-characters-checkbox">{strings.renderControlCharacters}</label>
+			<input
+				type="checkbox"
+				id="control-characters-checkbox"
+				checked={!!settings.renderControlCharacters}
+				onChange={evt =>
+					updateSettings(s => ({ ...s, renderControlCharacters: evt.target.checked }))
+				}
+			/>
+		</>
+	);
+};
+
+const EncodingSelect: React.FC = () => {
+	const updateSettings = useSetAtom(select.editorSettings);
+	const encoding = useAtomValue(select.decodedTextEncoding);
+
+	return (
+		<>
+			<label htmlFor="decoded-text-encoding">{strings.decodedTextEncoding}</label>
+			<VsSelect
+				id="decoded-text-encoding"
+				value={encoding}
+				onChange={evt => updateSettings(s => ({ ...s, decodedTextEncoding: evt.target.value }))}
+			>
+				{decodedTextEncodings.map(({ id, label }) => (
+					<option key={id} value={id}>
+						{label}
+					</option>
+				))}
+			</VsSelect>
 		</>
 	);
 };

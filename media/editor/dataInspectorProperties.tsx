@@ -1,3 +1,5 @@
+import { ebcdic037 } from "./codePages";
+
 /** Reads a GUID/UUID at offset 0 from the buffer. (RFC 4122) */
 const getGUID = (arrayBuffer: ArrayBufferLike, le: boolean) => {
 	const buf = new Uint8Array(arrayBuffer);
@@ -176,6 +178,12 @@ addTextDecoder("gb18030", 2);
 addTextDecoder("big5", 2);
 addTextDecoder("iso-2022-kr", 2);
 addTextDecoder("shift-jis", 2);
+
+inspectTypesBuilder.push({
+	label: "EBCDIC",
+	minBytes: 1,
+	convert: dv => ebcdic037[dv.getUint8(0)],
+});
 
 export const inspectableTypes: readonly IInspectableType[] = inspectTypesBuilder;
 

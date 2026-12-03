@@ -43,6 +43,16 @@ The hex editor can be set as the default editor for certain file types by using 
 
 By default, typing in the hex editor inserts new bytes before the focused byte. To overwrite bytes instead, press <kbd>Insert</kbd>, click the edit mode in the status bar, or run "Hex Editor: Switch Edit Mode". The mode new editors open in can be changed with the `hexeditor.defaultEditMode` setting.
 
+## Colors and Decoded Text
+
+To make patterns in the data easier to spot, the `hexeditor.byteColors` setting colors bytes by their value, in both the hex and the decoded text. It can dim zero bytes (`dimZeros`), color bytes by category (`categories`: printable ASCII, other ASCII, and non-ASCII), or give bytes a color for each first hex digit (`rainbow`). The colors follow the color theme.
+
+The decoded text shows printable ASCII characters, and dots for other bytes. To show text in another encoding, set `hexeditor.decodedTextEncoding`, for example to `utf-8`, `utf-16le`, `windows-1252`, `shift_jis` or the EBCDIC code page `ibm037`. Characters of several bytes are shown across the bytes that encode them, and bytes that aren't valid in the encoding as `�`. Typing into the decoded text enters the characters in its encoding.
+
+To tell control characters apart, set `hexeditor.renderControlCharacters` to show them, and spaces, as symbols such as `␀`, `␉`, `␊` and `␣`.
+
+These can also be changed from the settings gear in the top left of the editor.
+
 ## Configuring the Data Inspector
 
 The data inspector decodes the bytes starting at the focused byte. When two or more adjacent bytes are selected, it decodes the selection instead, from its first byte, and only shows the types that fit within it, such as `uint16` for two bytes or `float64` for eight.

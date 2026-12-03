@@ -66,12 +66,24 @@ export const enum InspectorLocation {
 /** Most bytes per row, matching the maximum of the `hexeditor.columnWidth` setting. */
 export const maxColumnWidth = 512;
 
+/** How bytes are colored by their value, from the `hexeditor.byteColors` setting. */
+export const enum ByteColors {
+	None = "none",
+	DimZeros = "dimZeros",
+	Categories = "categories",
+	Rainbow = "rainbow",
+}
+
 export interface IEditorSettings {
 	copyType: CopyFormat;
 	showDecodedText: boolean;
 	columnWidth: number;
 	inspectorType: InspectorLocation;
 	defaultEndianness: Endianness;
+	byteColors: ByteColors;
+	renderControlCharacters: boolean;
+	/** Encoding of the decoded text, one of `decodedTextEncodings` in media/editor/decodedText.ts. */
+	decodedTextEncoding: string;
 }
 
 export interface ICodeSettings {

@@ -10,6 +10,7 @@ import {
 } from "../shared/hexDocumentModel";
 import { decodePasteByDefault } from "../shared/pasteEncoding";
 import {
+	ByteColors,
 	CopyFormat,
 	dataInspectorLookahead,
 	Endianness,
@@ -46,6 +47,9 @@ const defaultEditorSettings: Readonly<IEditorSettings> = {
 	showDecodedText: true,
 	defaultEndianness: Endianness.Little,
 	inspectorType: InspectorLocation.Aside,
+	byteColors: ByteColors.None,
+	renderControlCharacters: false,
+	decodedTextEncoding: "ascii",
 };
 
 const editorSettingsKeys = Object.keys(defaultEditorSettings) as readonly (keyof IEditorSettings)[];
@@ -433,6 +437,13 @@ export class HexEditorProvider implements vscode.CustomEditorProvider<HexDocumen
 			openSettings: vscode.l10n.t("Open Settings"),
 			showDecodedText: vscode.l10n.t("Show Decoded Text"),
 			bytesPerRow: vscode.l10n.t("Bytes per row"),
+			byteColors: vscode.l10n.t("Byte colors"),
+			byteColorsNone: vscode.l10n.t("None"),
+			byteColorsDimZeros: vscode.l10n.t("Dim zeros"),
+			byteColorsCategories: vscode.l10n.t("Categories"),
+			byteColorsRainbow: vscode.l10n.t("Rainbow"),
+			renderControlCharacters: vscode.l10n.t("Render control characters"),
+			decodedTextEncoding: vscode.l10n.t("Decoded text encoding"),
 			close: vscode.l10n.t("Close"),
 			dataInspector: vscode.l10n.t("Data Inspector"),
 			endOfFile: vscode.l10n.t("End of File"),
