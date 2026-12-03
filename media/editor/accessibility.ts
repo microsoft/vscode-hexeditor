@@ -7,6 +7,8 @@
 // They don't use the DOM or the webview state, so they can be tested alone.
 
 import { HexDecoratorType } from "../../shared/decorators";
+import { HexDocumentEdit, HexDocumentEditOp } from "../../shared/hexDocumentModel";
+import { SetEditsReason } from "../../shared/protocol";
 import { ILocalizedStrings } from "../../shared/strings";
 
 /** Replaces the `%1%`, `%2%`, ... placeholders in a localized string with the arguments. */
@@ -15,12 +17,20 @@ export const formatString = (template: string, ...args: (string | number)[]): st
 		Number(n) <= args.length ? String(args[Number(n) - 1]) : match,
 	);
 
+const numberFormat = new Intl.NumberFormat();
+
 /** Formats a byte value the way the hex column shows it, like "0A". */
 export const formatHexByte = (value: number): string =>
 	value.toString(16).padStart(2, "0").toUpperCase();
 
 /** Formats an offset for screen readers, like "0x1F". */
 export const formatOffset = (offset: number): string => `0x${offset.toString(16).toUpperCase()}`;
+
+export const formatByteCount = (
+	strings: Pick<ILocalizedStrings, "oneByte" | "byteCount">,
+	count: number,
+): string =>
+	count === 1 ? strings.oneByte : formatString(strings.byteCount, numberFormat.format(count));
 
 /** ASCII abbreviations of the control characters 0x00 to 0x1F. */
 const controlCharacterNames = [
@@ -148,4 +158,68 @@ export const getGridEntryByte = (
 ): number | undefined => {
 	const last = getLastFocusableByte(fileSize, isReadonly);
 	return last < 0 ? undefined : Math.max(0, Math.min(firstDisplayedByte, last));
+};
+
+/** Gets the announcement for a byte the user typed. */
+export const getTypedEditAnnouncement = (
+	strings: Pick<ILocalizedStrings, "announceInserted" | "announceReplaced">,
+	edit:
+		| { op: HexDocumentEditOp.Insert; value: number }
+		| { op: HexDocumentEditOp.Replace; value: number; previous: number },
+): string =>
+	edit.op === HexDocumentEditOp.Insert
+		? formatString(strings.announceInserted, formatHexByte(edit.value))
+		: formatString(
+				strings.announceReplaced,
+				formatHexByte(edit.previous),
+				formatHexByte(edit.value),
+			);
+
+export type HostEditStrings = Pick<
+	ILocalizedStrings,
+	"announceUndo" | "announceRedo" | "announcePasted" | "oneByte" | "byteCount"
+>;
+
+/**
+ * Gets the announcement for edits that the extension host applied, which
+ * the user can't otherwise tell happened, since focus doesn't move to them.
+ * Undo removes edits from the end of the list, while redo and paste add them.
+ */
+export const getHostEditsAnnouncement = (
+	strings: HostEditStrings,
+	previous: readonly HexDocumentEdit[],
+	edits: readonly HexDocumentEdit[],
+	reason: SetEditsReason,
+): string | undefined => {
+	const changed =
+		reason === SetEditsReason.Undo
+			? previous.slice(edits.length)
+			: edits.length > previous.length
+				? edits.slice(previous.length)
+				: [];
+	if (!changed.length) {
+		return undefined;
+	}
+
+	let offset = Infinity;
+	let bytes = 0;
+	for (const edit of changed) {
+		offset = Math.min(offset, edit.offset);
+		if (edit.op !== HexDocumentEditOp.Delete) {
+			bytes += edit.value.length;
+		}
+	}
+
+	switch (reason) {
+		case SetEditsReason.Undo:
+			return formatString(strings.announceUndo, formatOffset(offset));
+		case SetEditsReason.Redo:
+			return formatString(strings.announceRedo, formatOffset(offset));
+		case SetEditsReason.Paste:
+			return formatString(
+				strings.announcePasted,
+				formatByteCount(strings, bytes),
+				formatOffset(offset),
+			);
+	}
 };

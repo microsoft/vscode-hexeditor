@@ -16,12 +16,17 @@ import {
 import { binarySearch } from "../../shared/util/binarySearch";
 import { Range } from "../../shared/util/range";
 import {
+	formatByteCount,
+	formatString,
 	getCellLabel,
 	getGridColumnIndex,
 	getGridEntryByte,
 	getGridRowCount,
 	getGridRowIndex,
+	getHostEditsAnnouncement,
+	getTypedEditAnnouncement,
 } from "./accessibility";
+import { announce } from "./announcer";
 import { PasteContext, PastePopup } from "./copyPaste";
 import _style from "./dataDisplay.css";
 import {
@@ -36,7 +41,13 @@ import {
 	useIsUnsaved,
 } from "./dataDisplayContext";
 import { DataInspectorAside } from "./dataInspector";
-import { useGlobalHandler, useLastAsyncAtomValue, useSize, useUniqueId } from "./hooks";
+import {
+	useGlobalHandler,
+	useLastAsyncAtomValue,
+	useOnChange,
+	useSize,
+	useUniqueId,
+} from "./hooks";
 import { getNavigationDelta } from "./keyboardNavigation";
 import { getRowSelectionRange } from "./rowSelection";
 import * as select from "./state";
@@ -301,6 +312,22 @@ export const DataDisplay: React.FC = () => {
 		return () => disposable.dispose();
 	}, []);
 
+	// Focus doesn't move to bytes that are changed by undo, redo, or paste, so tell screen readers.
+	useEffect(() => {
+		const disposable = select.onDidApplyHostEdits(({ previous, edits, reason }) => {
+			const message = getHostEditsAnnouncement(strings, previous, edits, reason);
+			if (message) {
+				announce(message);
+			}
+		});
+		return () => disposable.dispose();
+	}, []);
+
+	const announceSelection = () =>
+		announce(
+			formatString(strings.announceSelected, formatByteCount(strings, ctx.getSelectedByteCount())),
+		);
+
 	// Key of a newly focused element to scroll into view horizontally once it's
 	// rendered and gets DOM focus. Only new focus is revealed, so that focus
 	// coming back to the webview doesn't scroll.
@@ -383,6 +410,7 @@ export const DataDisplay: React.FC = () => {
 			ctx.focusedElement = new FocusedElement(false, Math.min(firstVisible, fileSize - 1));
 		}
 		ctx.setSelectionRanges(fileSize > 0 ? [new Range(0, fileSize)] : []);
+		announceSelection();
 		return true;
 	}, [fileSize, store]);
 
@@ -464,6 +492,7 @@ export const DataDisplay: React.FC = () => {
 						: new Range(next.byte, srange.end);
 					ctx.replaceLastSelectionRange(nextRange);
 				}
+				announceSelection();
 			} else {
 				ctx.setSelectionRanges([Range.single(next.byte)]);
 			}
@@ -542,7 +571,11 @@ export const DataDisplay: React.FC = () => {
 					deletes,
 					copyFormat: focused.char ? CopyFormat.Utf8 : copyType,
 				})
-				.then(() => ctx.setSelectionRanges([]));
+				.then(() => {
+					ctx.setSelectionRanges([]);
+					const count = deletes.reduce((n, d) => n + d.end - d.start, 0);
+					announce(formatString(strings.announceCut, formatByteCount(strings, count)));
+				});
 		},
 		[copyType],
 	);
@@ -587,7 +620,10 @@ export const DataDisplay: React.FC = () => {
 	);
 };
 
-/** Hidden description of the grid, read when focus moves into it, with the edit mode. */
+/**
+ * Hidden description of the grid, read when focus moves into it, with the
+ * edit mode. Changes to the edit mode are announced.
+ */
 const EditModeDescription: React.FC<{ id: string }> = ({ id }) => {
 	const ctx = useDisplayContext();
 	const editMode = useAtomValue(select.editMode);
@@ -596,6 +632,7 @@ const EditModeDescription: React.FC<{ id: string }> = ({ id }) => {
 		: editMode === HexDocumentEditOp.Replace
 			? strings.replaceMode
 			: strings.insertMode;
+	useOnChange(description, announce);
 
 	return (
 		<div id={id} hidden>
@@ -878,6 +915,8 @@ const DataCell: React.FC<
 	// Filling in a byte cell requires two octets to be entered. This stores
 	// the first octet, and is reset if the user stops editing.
 	const [firstOctetOfEdit, setFirstOctetOfEdit] = useState<number>();
+	const announceFirstDigit = (digit: number) =>
+		announce(formatString(strings.announceFirstDigit, digit.toString(16).toUpperCase()));
 	const onKeyDown = useCallback(
 		(e: React.KeyboardEvent) => {
 			if (e.metaKey || e.ctrlKey || e.altKey) {
@@ -894,12 +933,16 @@ const DataCell: React.FC<
 				// for a range, and the edit must be undoable, but we aren't ensured to
 				// have the data paged in for the range. So make a separate request
 				// that will result in the extension host sending the edit to us.
+				const deletes = ctx.getSelectionRanges().map(r => ({ start: r.start, end: r.end }));
 				select.messageHandler
-					.sendRequest<DeleteAcceptedMessage>({
-						type: MessageType.RequestDeletes,
-						deletes: ctx.getSelectionRanges().map(r => ({ start: r.start, end: r.end })),
-					})
-					.then(() => ctx.setSelectionRanges([]));
+					.sendRequest<DeleteAcceptedMessage>({ type: MessageType.RequestDeletes, deletes })
+					.then(() => {
+						ctx.setSelectionRanges([]);
+						const count = deletes.reduce((n, d) => n + d.end - d.start, 0);
+						if (count) {
+							announce(formatString(strings.announceDeleted, formatByteCount(strings, count)));
+						}
+					});
 			}
 
 			let newValue = isChar && e.key.length === 1 ? e.key.charCodeAt(0) : parseHexDigit(e.key);
@@ -920,6 +963,7 @@ const DataCell: React.FC<
 				} else if (firstOctetOfEdit !== undefined) {
 					newValue = firstOctetOfEdit | newValue;
 				} else {
+					announceFirstDigit(newValue);
 					return setFirstOctetOfEdit(newValue << 4);
 				}
 				ctx.edit({
@@ -927,12 +971,18 @@ const DataCell: React.FC<
 					value: new Uint8Array([newValue]),
 					offset: offset,
 				});
+				announce(
+					getTypedEditAnnouncement(strings, { op: HexDocumentEditOp.Insert, value: newValue }),
+				);
 				ctx.focusedElement = ctx.focusedElement?.shift(1);
 				return setFirstOctetOfEdit(undefined);
 
 				// Inserting in the middle or at the beginning
 			} else if (editMode === HexDocumentEditOp.Insert) {
 				if (isChar) {
+					announce(
+						getTypedEditAnnouncement(strings, { op: HexDocumentEditOp.Insert, value: newValue }),
+					);
 					ctx.focusedElement = ctx.focusedElement?.shift(1);
 					// Finishes byte insertion
 				} else if (firstOctetOfEdit !== undefined) {
@@ -942,10 +992,17 @@ const DataCell: React.FC<
 						value: new Uint8Array([firstOctetOfEdit | newValue]),
 						offset: offset,
 					});
+					announce(
+						getTypedEditAnnouncement(strings, {
+							op: HexDocumentEditOp.Insert,
+							value: firstOctetOfEdit | newValue,
+						}),
+					);
 					ctx.focusedElement = ctx.focusedElement?.shift(1);
 					return setFirstOctetOfEdit(undefined);
 					// Starts byte insertion
 				} else {
+					announceFirstDigit(newValue);
 					setFirstOctetOfEdit(newValue << 4);
 				}
 
@@ -962,6 +1019,7 @@ const DataCell: React.FC<
 				} else if (firstOctetOfEdit !== undefined) {
 					newValue = (firstOctetOfEdit << 4) | newValue;
 				} else {
+					announceFirstDigit(newValue);
 					return setFirstOctetOfEdit(newValue);
 				}
 
@@ -973,6 +1031,13 @@ const DataCell: React.FC<
 					value: new Uint8Array([newValue]),
 					offset: offset,
 				});
+				announce(
+					getTypedEditAnnouncement(strings, {
+						op: HexDocumentEditOp.Replace,
+						previous: value,
+						value: newValue,
+					}),
+				);
 			}
 		},
 		[offset, isChar, firstOctetOfEdit, isAppend, editMode],

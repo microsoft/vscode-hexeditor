@@ -411,13 +411,18 @@ export class DisplayContext {
 		return selected;
 	}
 
-	private publishSelections() {
-		// Count the bytes of the file, not the padding in the diff view.
+	/** Gets the number of selected bytes of the file, not counting padding in the diff view. */
+	public getSelectedByteCount(): number {
 		const map = store.get(displayOffsets);
 		let selected = 0;
 		for (const range of this.getSelectionRanges()) {
 			selected += map.toFile(range.end) - map.toFile(range.start);
 		}
+		return selected;
+	}
+
+	private publishSelections() {
+		const selected = this.getSelectedByteCount();
 
 		setWebviewState(
 			selectionStateKey,

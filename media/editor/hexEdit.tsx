@@ -5,6 +5,7 @@ import { Provider, useAtom, useAtomValue, useSetAtom } from "jotai";
 import React, { StrictMode, useLayoutEffect } from "react";
 import { createRoot } from "react-dom/client";
 import { InspectorLocation } from "../../shared/protocol";
+import { initAnnouncer } from "./announcer";
 import { DataHeader } from "./dataDisplay";
 import { DataDisplayContext, DisplayContext } from "./dataDisplayContext";
 import { DataInspectorHover } from "./dataInspector";
@@ -85,6 +86,8 @@ root.render(<VsProgressIndicator />);
 // Only page data is loaded asynchronously: the initial document state is
 // requested before the first render and seeded into the store.
 select.initializeState().then(() => {
+	initAnnouncer(select.store.get(select.codeSettings).accessibilitySupport !== "off");
+
 	// The display context registers host message handlers and window listeners
 	// for the lifetime of the webview, so it's created once rather than during
 	// rendering, where React may construct it more than once.

@@ -4,6 +4,8 @@
 
 import { expect } from "chai";
 import { HexDecoratorType } from "../../shared/decorators";
+import { HexDocumentEdit, HexDocumentEditOp } from "../../shared/hexDocumentModel";
+import { SetEditsReason } from "../../shared/protocol";
 import {
 	formatString,
 	getCellLabel,
@@ -11,6 +13,8 @@ import {
 	getGridEntryByte,
 	getGridRowCount,
 	getGridRowIndex,
+	getHostEditsAnnouncement,
+	getTypedEditAnnouncement,
 } from "../../media/editor/accessibility";
 
 // Strings as the extension host fills them in, with %n% placeholders.
@@ -22,6 +26,13 @@ const strings = {
 	removedCellLabel: "%1%, removed",
 	spaceCharacter: "space",
 	nonPrintableCharacter: "non-printable",
+	oneByte: "1 byte",
+	byteCount: "%1% bytes",
+	announceInserted: "Inserted %1%",
+	announceReplaced: "Replaced %1% with %2%",
+	announceUndo: "Undo at offset %1%",
+	announceRedo: "Redo at offset %1%",
+	announcePasted: "Pasted %1% at offset %2%",
 };
 
 describe("accessibility", () => {
@@ -111,6 +122,61 @@ describe("accessibility", () => {
 		it("focuses the cell that appends to empty files, unless they're read-only", () => {
 			expect(getGridEntryByte(0, 0, false)).to.equal(0);
 			expect(getGridEntryByte(0, 0, true)).to.equal(undefined);
+		});
+	});
+
+	it("announces typed bytes", () => {
+		expect(
+			getTypedEditAnnouncement(strings, { op: HexDocumentEditOp.Insert, value: 0xab }),
+		).to.equal("Inserted AB");
+		expect(
+			getTypedEditAnnouncement(strings, {
+				op: HexDocumentEditOp.Replace,
+				previous: 1,
+				value: 0xab,
+			}),
+		).to.equal("Replaced 01 with AB");
+	});
+
+	describe("getHostEditsAnnouncement", () => {
+		const typed: HexDocumentEdit = {
+			op: HexDocumentEditOp.Replace,
+			offset: 3,
+			value: new Uint8Array([1]),
+			previous: new Uint8Array([0]),
+		};
+		const pasted: HexDocumentEdit[] = [
+			{
+				op: HexDocumentEditOp.Replace,
+				offset: 0x20,
+				value: new Uint8Array([1, 2]),
+				previous: new Uint8Array([0, 0]),
+			},
+			{ op: HexDocumentEditOp.Insert, offset: 0x22, value: new Uint8Array([3, 4, 5]) },
+		];
+
+		it("announces the bytes and offset of a paste", () => {
+			expect(
+				getHostEditsAnnouncement(strings, [typed], [typed, ...pasted], SetEditsReason.Paste),
+			).to.equal("Pasted 5 bytes at offset 0x20");
+		});
+
+		it("announces where undo and redo changed bytes", () => {
+			expect(
+				getHostEditsAnnouncement(strings, [typed, ...pasted], [typed], SetEditsReason.Undo),
+			).to.equal("Undo at offset 0x20");
+			expect(getHostEditsAnnouncement(strings, [], [typed], SetEditsReason.Redo)).to.equal(
+				"Redo at offset 0x3",
+			);
+		});
+
+		it("doesn't announce when no edits were added or removed", () => {
+			expect(getHostEditsAnnouncement(strings, [typed], [typed], SetEditsReason.Undo)).to.equal(
+				undefined,
+			);
+			expect(getHostEditsAnnouncement(strings, [typed], [], SetEditsReason.Redo)).to.equal(
+				undefined,
+			);
 		});
 	});
 });

@@ -51,6 +51,17 @@ export interface ILocalizedStrings {
 	removedCellLabel: string;
 	spaceCharacter: string;
 	nonPrintableCharacter: string;
+	oneByte: string;
+	byteCount: string;
+	announceFirstDigit: string;
+	announceInserted: string;
+	announceReplaced: string;
+	announceDeleted: string;
+	announceCut: string;
+	announcePasted: string;
+	announceUndo: string;
+	announceRedo: string;
+	announceSelected: string;
 }
 
 export const placeholder1 = "%1%";

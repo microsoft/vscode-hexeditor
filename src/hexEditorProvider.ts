@@ -20,6 +20,7 @@ import {
 	MessageHandler,
 	MessageType,
 	PasteMode,
+	SetEditsReason,
 	ToWebviewMessage,
 } from "../shared/protocol";
 import { deserializeEdits, serializeEdits } from "../shared/serialization";
@@ -441,6 +442,17 @@ export class HexEditorProvider implements vscode.CustomEditorProvider<HexDocumen
 			removedCellLabel: vscode.l10n.t("{0}, removed", placeholder1),
 			spaceCharacter: vscode.l10n.t("space"),
 			nonPrintableCharacter: vscode.l10n.t("non-printable"),
+			oneByte: vscode.l10n.t("1 byte"),
+			byteCount: vscode.l10n.t("{0} bytes", placeholder1),
+			announceFirstDigit: vscode.l10n.t("{0}, type the second digit", placeholder1),
+			announceInserted: vscode.l10n.t("Inserted {0}", placeholder1),
+			announceReplaced: vscode.l10n.t("Replaced {0} with {1}", placeholder1, placeholder2),
+			announceDeleted: vscode.l10n.t("Deleted {0}", placeholder1),
+			announceCut: vscode.l10n.t("Cut {0}", placeholder1),
+			announcePasted: vscode.l10n.t("Pasted {0} at offset {1}", placeholder1, placeholder2),
+			announceUndo: vscode.l10n.t("Undo at offset {0}", placeholder1),
+			announceRedo: vscode.l10n.t("Redo at offset {0}", placeholder1),
+			announceSelected: vscode.l10n.t("{0} selected", placeholder1),
 		};
 
 		return /* html */ `
@@ -472,6 +484,10 @@ export class HexEditorProvider implements vscode.CustomEditorProvider<HexDocumen
 		const editorConfig = vscode.workspace.getConfiguration("editor");
 		return {
 			scrollBeyondLastLine: editorConfig.get("scrollBeyondLastLine", true),
+			accessibilitySupport: editorConfig.get<ICodeSettings["accessibilitySupport"]>(
+				"accessibilitySupport",
+				"auto",
+			),
 		};
 	}
 
@@ -711,7 +727,11 @@ export class HexEditorProvider implements vscode.CustomEditorProvider<HexDocumen
 				? document.insert(offset, data)
 				: await document.replace(offset, data),
 		);
-		messaging.sendEvent({ type: MessageType.SetEdits, edits: serializeEdits(document.edits) });
+		messaging.sendEvent({
+			type: MessageType.SetEdits,
+			edits: serializeEdits(document.edits),
+			reason: SetEditsReason.Paste,
+		});
 	}
 
 	private publishEdit(
@@ -722,9 +742,17 @@ export class HexEditorProvider implements vscode.CustomEditorProvider<HexDocumen
 		this._onDidChangeCustomDocument.fire({
 			document,
 			undo: () =>
-				messaging.sendEvent({ type: MessageType.SetEdits, edits: serializeEdits(ref.undo()) }),
+				messaging.sendEvent({
+					type: MessageType.SetEdits,
+					edits: serializeEdits(ref.undo()),
+					reason: SetEditsReason.Undo,
+				}),
 			redo: () =>
-				messaging.sendEvent({ type: MessageType.SetEdits, edits: serializeEdits(ref.redo()) }),
+				messaging.sendEvent({
+					type: MessageType.SetEdits,
+					edits: serializeEdits(ref.redo()),
+					reason: SetEditsReason.Redo,
+				}),
 		});
 	}
 }
