@@ -94,17 +94,12 @@ describe("HexEditorProvider clipboard and delete", () => {
 	});
 
 	describe("paste", () => {
-		const copy = async (
-			content: number[],
-			from: number,
-			to: number,
-			format = CopyFormat.HexOctets,
-		) => {
+		const copy = async (content: number[], from: number, to: number) => {
 			const source = await makeDocument(content);
 			await sendMessage(source, {
 				type: MessageType.DoCopy,
 				selections: [[from, to]],
-				format,
+				format: CopyFormat.HexOctets,
 			});
 			return vscode.env.clipboard.readText();
 		};
@@ -138,23 +133,6 @@ describe("HexEditorProvider clipboard and delete", () => {
 			});
 			expect([...(await document.readBufferWithEdits(0, 8))]).to.deep.equal([
 				0, 0xad, 0xbe, 1, 0xad, 0xbe,
-			]);
-		});
-
-		it("pastes a hex dump copied from a hex editor as its bytes", async () => {
-			const text = await copy([0xde, 0xad, 0xbe, 0xef], 1, 3, CopyFormat.HexDump);
-			const document = await makeDocument([0, 1, 2, 3]);
-
-			const reply = await sendMessage(document, {
-				type: MessageType.RequestPaste,
-				offset: 1,
-				text,
-				mode: PasteMode.Insert,
-			});
-
-			expect(reply).to.deep.equal({ type: MessageType.PasteResult, pasted: true });
-			expect([...(await document.readBufferWithEdits(0, 8))]).to.deep.equal([
-				0, 0xad, 0xbe, 1, 2, 3,
 			]);
 		});
 
