@@ -58,6 +58,9 @@ export const enum InspectorLocation {
 	Sidebar = "sidebar",
 }
 
+/** Most bytes per row, matching the maximum of the `hexeditor.columnWidth` setting. */
+export const maxColumnWidth = 512;
+
 export interface IEditorSettings {
 	copyType: CopyFormat;
 	showDecodedText: boolean;
