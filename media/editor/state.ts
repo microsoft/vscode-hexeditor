@@ -11,6 +11,7 @@ import {
 	HexDocumentEdit,
 	HexDocumentEditOp,
 	HexDocumentEmptyInsertEdit,
+	IEditTimeline,
 	readUsingRanges,
 } from "../../shared/hexDocumentModel";
 import {
@@ -543,40 +544,48 @@ const rawDataPages = pageFamily(pageNumber =>
 	}),
 );
 
-export const editedDataPages = pageFamily(pageNumber =>
-	atom(async get => {
-		const pageSize = get(dataPageSize);
-		const { ranges } = get(unsavedAndDecoratorEditTimeline);
-		const target = new Uint8Array(pageSize);
-		const it = readUsingRanges(
-			{
-				read: async (offset, target) => {
-					const pageNo = Math.floor(offset / pageSize);
-					const page = await get(rawDataPages(pageNo));
-					const start = offset - pageNo * pageSize;
-					const len = Math.min(page.byteLength - start, target.byteLength);
-					target.set(page.subarray(start, start + len), 0);
-					return len;
+/** Creates pages of the file with the edits of the timeline applied. */
+const editedPages = (timeline: Atom<IEditTimeline>) =>
+	pageFamily(pageNumber =>
+		atom(async get => {
+			const pageSize = get(dataPageSize);
+			const { ranges } = get(timeline);
+			const target = new Uint8Array(pageSize);
+			const it = readUsingRanges(
+				{
+					read: async (offset, target) => {
+						const pageNo = Math.floor(offset / pageSize);
+						const page = await get(rawDataPages(pageNo));
+						const start = offset - pageNo * pageSize;
+						const len = Math.min(page.byteLength - start, target.byteLength);
+						target.set(page.subarray(start, start + len), 0);
+						return len;
+					},
 				},
-			},
-			ranges,
-			pageSize * pageNumber,
-			pageSize,
-		);
+				ranges,
+				pageSize * pageNumber,
+				pageSize,
+			);
 
-		let soFar = 0;
-		for await (const chunk of it) {
-			const read = Math.min(chunk.length, target.length - soFar);
-			target.set(chunk.subarray(0, read), soFar);
-			soFar += read;
-			if (soFar === pageSize) {
-				return target;
+			let soFar = 0;
+			for await (const chunk of it) {
+				const read = Math.min(chunk.length, target.length - soFar);
+				target.set(chunk.subarray(0, read), soFar);
+				soFar += read;
+				if (soFar === pageSize) {
+					return target;
+				}
 			}
-		}
 
-		return target.subarray(0, soFar);
-	}),
-);
+			return target.subarray(0, soFar);
+		}),
+	);
+
+/** Pages of the displayed data, including unsaved edits and the padding of the diff view. */
+export const editedDataPages = editedPages(unsavedAndDecoratorEditTimeline);
+
+/** Pages of the file, including unsaved edits, by file offset. Unlike displayed data, they have no padding. */
+export const filePages = editedPages(unsavedEditTimeline);
 
 /** Returns the decorators in a page */
 export const decoratorsPage = pageFamily(pageNumber =>
