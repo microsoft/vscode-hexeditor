@@ -10,6 +10,7 @@ import {
 	ExtensionHostMessageHandler,
 	FromWebviewMessage,
 	MessageType,
+	PasteMode,
 	ToWebviewMessage,
 } from "../../shared/protocol";
 import { HexDocument } from "../hexDocument";
@@ -18,12 +19,12 @@ import { HexEditorProvider } from "../hexEditorProvider";
 import { getTestFileAccessor } from "./util";
 
 describe("HexEditorProvider clipboard and delete", () => {
-	const makeDocument = async (content: number[]) =>
+	const makeDocument = async (content: number[], supportsLengthChanges = true) =>
 		new HexDocument(
 			new HexDocumentModel({
 				accessor: await getTestFileAccessor(new Uint8Array(content)),
 				isFiniteSize: true,
-				supportsLengthChanges: true,
+				supportsLengthChanges,
 			}),
 			false,
 			0,
@@ -63,6 +64,73 @@ describe("HexEditorProvider clipboard and delete", () => {
 			});
 
 			expect(await vscode.env.clipboard.readText()).to.equal("aa00ff0203");
+		});
+	});
+
+	describe("paste", () => {
+		const copy = async (content: number[], from: number, to: number) => {
+			const source = await makeDocument(content);
+			await sendMessage(source, {
+				type: MessageType.DoCopy,
+				selections: [[from, to]],
+				format: CopyFormat.HexOctets,
+			});
+			return vscode.env.clipboard.readText();
+		};
+
+		it("pastes bytes copied from a hex editor in the requested mode (#335)", async () => {
+			const text = await copy([0xde, 0xad, 0xbe, 0xef], 1, 3);
+			const document = await makeDocument([0, 1, 2, 3]);
+
+			const inserted = await sendMessage(document, {
+				type: MessageType.RequestPaste,
+				offset: 1,
+				text,
+				mode: PasteMode.Insert,
+			});
+			expect(inserted).to.deep.equal({ type: MessageType.PasteResult, pasted: true });
+			expect([...(await document.readBufferWithEdits(0, 8))]).to.deep.equal([
+				0, 0xad, 0xbe, 1, 2, 3,
+			]);
+
+			await sendMessage(document, {
+				type: MessageType.RequestPaste,
+				offset: 4,
+				text,
+				mode: PasteMode.Replace,
+			});
+			expect([...(await document.readBufferWithEdits(0, 8))]).to.deep.equal([
+				0, 0xad, 0xbe, 1, 0xad, 0xbe,
+			]);
+		});
+
+		it("doesn't paste text that a hex editor didn't copy", async () => {
+			const text = await copy([0xde, 0xad], 0, 2);
+			const document = await makeDocument([0, 1]);
+
+			const reply = await sendMessage(document, {
+				type: MessageType.RequestPaste,
+				offset: 0,
+				text: `${text} 00`,
+				mode: PasteMode.Insert,
+			});
+
+			expect(reply).to.deep.equal({ type: MessageType.PasteResult, pasted: false });
+			expect(document.edits).to.have.lengthOf(0);
+		});
+
+		it("overwrites bytes in documents that can't change length", async () => {
+			const text = await copy([0xde, 0xad], 0, 2);
+			const document = await makeDocument([0, 1, 2], false);
+
+			await sendMessage(document, {
+				type: MessageType.RequestPaste,
+				offset: 0,
+				text,
+				mode: PasteMode.Insert,
+			});
+
+			expect([...(await document.readBufferWithEdits(0, 3))]).to.deep.equal([0xde, 0xad, 2]);
 		});
 	});
 

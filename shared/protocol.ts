@@ -24,6 +24,7 @@ export const enum MessageType {
 	PopDisplayedOffset,
 	DeleteAccepted,
 	TriggerCopyAs,
+	PasteResult,
 	//#endregion
 	//#region from webview
 	ReadyRequest,
@@ -36,6 +37,7 @@ export const enum MessageType {
 	UpdateEditorSettings,
 	DoPaste,
 	DoCopy,
+	RequestPaste,
 	//#endregion
 }
 
@@ -208,7 +210,8 @@ export type ToWebviewMessage =
 	| PopDisplayedOffsetMessage
 	| StashDisplayedOffsetMessage
 	| DeleteAcceptedMessage
-	| TriggerCopyAsMessage;
+	| TriggerCopyAsMessage
+	| PasteResultMessage;
 
 export interface ReadRangeMessage {
 	type: MessageType.ReadRangeRequest;
@@ -265,6 +268,23 @@ export interface PasteMessage {
 	mode: PasteMode;
 }
 
+/**
+ * Pastes clipboard text as the bytes a hex editor copied it from, if it did.
+ * Answered with a {@link PasteResultMessage}.
+ */
+export interface RequestPasteMessage {
+	type: MessageType.RequestPaste;
+	offset: number;
+	text: string;
+	mode: PasteMode;
+}
+
+/** Whether a {@link RequestPasteMessage} pasted the text. */
+export interface PasteResultMessage {
+	type: MessageType.PasteResult;
+	pasted: boolean;
+}
+
 export interface CopyMessage {
 	type: MessageType.DoCopy;
 	selections: [from: number, to: number][];
@@ -290,7 +310,8 @@ export type FromWebviewMessage =
 	| UpdateEditorSettings
 	| PasteMessage
 	| CopyMessage
-	| RequestDeletesMessage;
+	| RequestDeletesMessage
+	| RequestPasteMessage;
 
 export type ExtensionHostMessageHandler = MessageHandler<ToWebviewMessage, FromWebviewMessage>;
 export type WebviewMessageHandler = MessageHandler<FromWebviewMessage, ToWebviewMessage>;

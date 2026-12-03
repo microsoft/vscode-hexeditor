@@ -10,6 +10,8 @@ import {
 	DeleteAcceptedMessage,
 	InspectorLocation,
 	MessageType,
+	PasteMode,
+	PasteResultMessage,
 } from "../../shared/protocol";
 import { binarySearch } from "../../shared/util/binarySearch";
 import { Range } from "../../shared/util/range";
@@ -385,9 +387,27 @@ export const DataDisplay: React.FC = () => {
 
 		const pasteData = evt.clipboardData?.getData("text");
 		const focused = ctx.focusedElement;
-		if (pasteData && focused) {
-			setPasting({ target, offset: focused.byte, data: pasteData, intoDecodedText: focused.char });
+		if (!pasteData || !focused) {
+			return;
 		}
+
+		// Bytes copied from a hex editor are pasted as they were, in the current
+		// edit mode. Other text needs the user to choose how to decode it.
+		select.messageHandler
+			.sendRequest<PasteResultMessage>({
+				type: MessageType.RequestPaste,
+				offset: focused.byte,
+				text: pasteData,
+				mode:
+					store.get(select.editMode) === HexDocumentEditOp.Insert
+						? PasteMode.Insert
+						: PasteMode.Replace,
+			})
+			.then(result => {
+				if (!result.pasted) {
+					setPasting({ target, offset: focused.byte, data: pasteData, intoDecodedText: focused.char });
+				}
+			});
 	});
 
 	useGlobalHandler<ClipboardEvent>("copy", () => {
