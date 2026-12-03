@@ -3,9 +3,6 @@
 
 import { useAtomValue } from "jotai";
 import React, { useCallback, useMemo, useState } from "react";
-import { MessageType, PasteMode } from "../../shared/protocol";
-import _style from "./copyPaste.css";
-import { useUniqueId } from "./hooks";
 import {
 	canDecodePaste,
 	decodePaste,
@@ -13,7 +10,10 @@ import {
 	PasteEncoding,
 	pasteEncodingLabel,
 	pasteEncodings,
-} from "./pasteEncoding";
+} from "../../shared/pasteEncoding";
+import { MessageType, PasteMode } from "../../shared/protocol";
+import _style from "./copyPaste.css";
+import { useUniqueId } from "./hooks";
 import { copyType as copyTypeAtom, messageHandler } from "./state";
 import { strings } from "./strings";
 import { throwOnUndefinedAccessInDev } from "./util";

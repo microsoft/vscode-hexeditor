@@ -4,7 +4,6 @@
 
 import { expect } from "chai";
 import * as vscode from "vscode";
-import { decodePasteByDefault } from "../../media/editor/pasteEncoding";
 import { HexDecoratorType } from "../../shared/decorators";
 import { DisplayOffsetMap, toFileOffsets } from "../../shared/diffOffsets";
 import { HexDocumentEditOp, HexDocumentModel } from "../../shared/hexDocumentModel";
@@ -100,9 +99,8 @@ describe("HexEditorProvider clipboard and delete", () => {
 			return vscode.env.clipboard.readText();
 		};
 
-		/** Gets the bytes the paste popup starts out decoding the text to. */
-		const decodeByDefault = (text: string, intoDecodedText = false) =>
-			decodePasteByDefault(text, intoDecodedText, CopyFormat.HexOctets);
+		/** Where the text is pasted, which the paste popup decodes it for. */
+		const into = (intoDecodedText = false) => ({ intoDecodedText, copyType: CopyFormat.HexOctets });
 
 		it("pastes bytes copied from a hex editor in the requested mode (#335)", async () => {
 			const text = await copy([0xde, 0xad, 0xbe, 0xef], 1, 3);
@@ -112,7 +110,7 @@ describe("HexEditorProvider clipboard and delete", () => {
 				type: MessageType.RequestPaste,
 				offset: 1,
 				text,
-				data: decodeByDefault(text),
+				...into(),
 				mode: PasteMode.Insert,
 			});
 			expect(inserted).to.deep.equal({ type: MessageType.PasteResult, pasted: true });
@@ -124,7 +122,7 @@ describe("HexEditorProvider clipboard and delete", () => {
 				type: MessageType.RequestPaste,
 				offset: 4,
 				text,
-				data: decodeByDefault(text),
+				...into(),
 				mode: PasteMode.Replace,
 			});
 			expect([...(await document.readBufferWithEdits(0, 8))]).to.deep.equal([
@@ -140,7 +138,7 @@ describe("HexEditorProvider clipboard and delete", () => {
 				type: MessageType.RequestPaste,
 				offset: 0,
 				text: `${text} 00`,
-				data: decodeByDefault(`${text} 00`),
+				...into(),
 				mode: PasteMode.Insert,
 			});
 
@@ -156,7 +154,7 @@ describe("HexEditorProvider clipboard and delete", () => {
 				type: MessageType.RequestPaste,
 				offset: 0,
 				text,
-				data: decodeByDefault(text),
+				...into(),
 				mode: PasteMode.Insert,
 			});
 
@@ -183,7 +181,7 @@ describe("HexEditorProvider clipboard and delete", () => {
 				type: MessageType.RequestPaste,
 				offset: 0,
 				text,
-				data: decodeByDefault(text, true),
+				...into(true),
 				mode: PasteMode.Replace,
 			});
 
@@ -196,7 +194,7 @@ describe("HexEditorProvider clipboard and delete", () => {
 				type: MessageType.RequestPaste,
 				offset: 0,
 				text: valid,
-				data: decodeByDefault(valid, true),
+				...into(true),
 				mode: PasteMode.Insert,
 			});
 			expect(pasted).to.deep.equal({ type: MessageType.PasteResult, pasted: true });
@@ -213,7 +211,7 @@ describe("HexEditorProvider clipboard and delete", () => {
 				type: MessageType.RequestPaste,
 				offset: 0,
 				text,
-				data: decodeByDefault(text, true),
+				...into(true),
 				mode: PasteMode.Replace,
 			});
 			expect(intoText).to.deep.equal({ type: MessageType.PasteResult, pasted: false });
@@ -224,7 +222,7 @@ describe("HexEditorProvider clipboard and delete", () => {
 				type: MessageType.RequestPaste,
 				offset: 0,
 				text,
-				data: decodeByDefault(text),
+				...into(),
 				mode: PasteMode.Replace,
 			});
 			expect(intoBytes).to.deep.equal({ type: MessageType.PasteResult, pasted: true });

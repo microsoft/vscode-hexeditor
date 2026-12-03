@@ -30,7 +30,6 @@ import {
 import { DataInspectorAside } from "./dataInspector";
 import { useGlobalHandler, useLastAsyncAtomValue, useSize } from "./hooks";
 import { getNavigationDelta } from "./keyboardNavigation";
-import { decodePasteByDefault } from "./pasteEncoding";
 import { getRowSelectionRange } from "./rowSelection";
 import * as select from "./state";
 import { strings } from "./strings";
@@ -463,7 +462,8 @@ export const DataDisplay: React.FC = () => {
 				type: MessageType.RequestPaste,
 				offset: focused.byte,
 				text: pasteData,
-				data: decodePasteByDefault(pasteData, focused.char, store.get(select.copyType)),
+				intoDecodedText: focused.char,
+				copyType: store.get(select.copyType),
 				mode:
 					store.get(select.editMode) === HexDocumentEditOp.Insert
 						? PasteMode.Insert

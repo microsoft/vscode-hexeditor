@@ -8,7 +8,7 @@ import {
 	decodePaste,
 	getDefaultPasteEncoding,
 	PasteEncoding,
-} from "../../media/editor/pasteEncoding";
+} from "../../shared/pasteEncoding";
 import { CopyFormat } from "../../shared/protocol";
 
 describe("paste encoding", () => {
