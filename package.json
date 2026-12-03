@@ -136,16 +136,15 @@
     ],
     "commands": [
       {
-        "command": "hexEditor.reopenFile",
-        "category": "%name%",
-        "title": "%hexEditor.reopenFile%",
-        "icon": "$(file-binary)"
-      },
-      {
         "command": "hexEditor.openFile",
         "category": "%name%",
         "title": "%hexEditor.openFile%",
         "icon": "$(file-binary)"
+      },
+      {
+        "command": "hexEditor.openInHexEditor",
+        "category": "%name%",
+        "title": "%hexEditor.openInHexEditor%"
       },
       {
         "command": "hexEditor.goToOffset",
@@ -254,11 +253,15 @@
         {
           "command": "hexEditor.compareSelected",
           "when": "false"
+        },
+        {
+          "command": "hexEditor.openInHexEditor",
+          "when": "false"
         }
       ],
       "editor/title": [
         {
-          "command": "hexEditor.reopenFile",
+          "command": "hexEditor.openFile",
           "group": "navigation@1",
           "when": "activeEditor && config.hexeditor.showOpenFileButton"
         },
@@ -292,8 +295,8 @@
       ],
       "explorer/context": [
         {
-          "command": "hexEditor.openFile",
-          "group": "2_open",
+          "command": "hexEditor.openInHexEditor",
+          "group": "navigation@19",
           "when": "!explorerResourceIsFolder"
         },
         {

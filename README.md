@@ -11,11 +11,12 @@ A custom editor extension for Visual Studio Code which provides a hex editor for
 
 ## How to Use
 
-There are three ways to open a file in the hex editor:
+There are several ways to open a file in the hex editor:
 
-1. Right click a file -> Open With -> Hex Editor
-2. Trigger the command palette (<kbd>F1</kbd>) -> Open File using Hex Editor
-3. Trigger the command palette (<kbd>F1</kbd>) -> Reopen With -> Hex Editor
+1. Right click a file in the Explorer -> Open in Hex Editor
+2. Right click a file -> Open With... -> Hex Editor
+3. Trigger the command palette (<kbd>F1</kbd>) -> Hex Editor: Open Active File in Hex Editor
+4. Trigger the command palette (<kbd>F1</kbd>) -> Reopen Editor With... -> Hex Editor
 
 The hex editor can be set as the default editor for certain file types by using the `workbench.editorAssociations` setting. For example, this would associate all files with extensions `.hex` and `.ini` to use the hex editor by default:
 

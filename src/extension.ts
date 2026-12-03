@@ -28,10 +28,17 @@ function readConfigFromPackageJson(extension: vscode.Extension<any>): {
 	};
 }
 
-function reopenWithHexEditor() {
-	const activeTabInput = vscode.window.tabGroups.activeTabGroup.activeTab?.input as
-		{ uri?: unknown } | undefined;
-	return openWithHexEditor(activeTabInput?.uri);
+/**
+ * Opens the given resource, or else the active editor's file, in the hex
+ * editor. Editor title menus pass the resource of their editor.
+ */
+function reopenWithHexEditor(resource?: unknown) {
+	if (!(resource instanceof vscode.Uri)) {
+		const activeTabInput = vscode.window.tabGroups.activeTabGroup.activeTab?.input as
+			{ uri?: unknown } | undefined;
+		resource = activeTabInput?.uri;
+	}
+	return openWithHexEditor(resource);
 }
 
 function openWithHexEditor(resource: unknown) {
@@ -58,11 +65,11 @@ export async function activate(context: vscode.ExtensionContext) {
 	const telemetryReporter = new TelemetryReporter(configValues.aiKey);
 	context.subscriptions.push(telemetryReporter);
 	const reopenWithCommand = vscode.commands.registerCommand(
-		"hexEditor.reopenFile",
+		"hexEditor.openFile",
 		reopenWithHexEditor,
 	);
 	const openWithCommand = vscode.commands.registerCommand(
-		"hexEditor.openFile",
+		"hexEditor.openInHexEditor",
 		openWithHexEditor,
 	);
 	const goToOffsetCommand = vscode.commands.registerCommand("hexEditor.goToOffset", () => {
