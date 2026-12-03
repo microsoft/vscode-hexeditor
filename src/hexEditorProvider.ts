@@ -267,7 +267,7 @@ export class HexEditorProvider implements vscode.CustomEditorProvider<HexDocumen
 		);
 
 		// Add the webview to our internal set of active webviews
-		const handle = this._registry.add(document, messageHandler);
+		const handle = this._registry.add(document, messageHandler, webviewPanel);
 		webviewPanel.onDidDispose(() => handle.dispose());
 
 		// Setup initial content for the webview
@@ -524,6 +524,7 @@ export class HexEditorProvider implements vscode.CustomEditorProvider<HexDocumen
 					isReadonly: document.isReadonly,
 					editMode: document.editMode,
 					decorators: await document.readDecorators(),
+					isDiff: !!document.diffSide,
 				};
 			case MessageType.SetSelectedCount:
 				document.selectionState = message;
@@ -665,6 +666,9 @@ export class HexEditorProvider implements vscode.CustomEditorProvider<HexDocumen
 				break;
 			case MessageType.UpdateEditorSettings:
 				this.writeEditorSettings(message.editorSettings);
+				break;
+			case MessageType.EditorFocused:
+				this._registry.didFocus(messaging);
 				break;
 		}
 	}

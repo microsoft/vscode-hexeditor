@@ -38,6 +38,7 @@ export const enum MessageType {
 	DoPaste,
 	DoCopy,
 	RequestPaste,
+	EditorFocused,
 	//#endregion
 }
 
@@ -86,6 +87,8 @@ export interface ReadyResponseMessage {
 	isLargeFile: boolean;
 	editMode: HexDocumentEditOp.Insert | HexDocumentEditOp.Replace;
 	decorators: HexDecorator[];
+	/** Whether the editor shows a side of the diff view. */
+	isDiff: boolean;
 }
 
 export interface SetEditModeMessage {
@@ -302,6 +305,11 @@ export interface RequestDeletesMessage {
 	copyFormat?: CopyFormat;
 }
 
+/** Notifies the host that the webview got focus. */
+export interface EditorFocusedMessage {
+	type: MessageType.EditorFocused;
+}
+
 export type FromWebviewMessage =
 	| ReadRangeMessage
 	| MakeEditsMessage
@@ -315,7 +323,8 @@ export type FromWebviewMessage =
 	| PasteMessage
 	| CopyMessage
 	| RequestDeletesMessage
-	| RequestPasteMessage;
+	| RequestPasteMessage
+	| EditorFocusedMessage;
 
 export type ExtensionHostMessageHandler = MessageHandler<ToWebviewMessage, FromWebviewMessage>;
 export type WebviewMessageHandler = MessageHandler<FromWebviewMessage, ToWebviewMessage>;

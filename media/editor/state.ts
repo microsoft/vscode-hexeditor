@@ -159,6 +159,15 @@ export const initializeState = async (): Promise<void> => {
 			vscode.getState()?.offset ??
 			new DisplayOffsetMap(ready.decorators).toDisplay(ready.initialOffset),
 	});
+
+	if (ready.isDiff) {
+		// VS Code doesn't tell extensions which side of a diff has focus.
+		const onFocus = () => messageHandler.sendEvent({ type: MessageType.EditorFocused });
+		window.addEventListener("focus", onFocus);
+		if (document.hasFocus()) {
+			onFocus();
+		}
+	}
 };
 
 /**

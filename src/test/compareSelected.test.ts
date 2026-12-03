@@ -99,6 +99,85 @@ describe("Compare Selected", function () {
 		});
 	}
 
+	describe("with differences", () => {
+		const insertAt = 0x8000;
+		const deleteAt = 0xc000;
+
+		/**
+		 * Opens a diff where the modified file has 4 bytes inserted and 2 bytes
+		 * deleted, so the original shows 4 cells of padding at the insertion.
+		 */
+		const openDiff = async () => {
+			const bytes = Array.from({ length: 0x10000 }, (_, i) => i % 251);
+			const a = vscode.Uri.file(join(dir, "large-a.bin"));
+			const b = vscode.Uri.file(join(dir, "large-b.bin"));
+			await fs.writeFile(a.fsPath, new Uint8Array(bytes));
+			await fs.writeFile(
+				b.fsPath,
+				new Uint8Array([
+					...bytes.slice(0, insertAt),
+					0xff,
+					0xff,
+					0xff,
+					0xff,
+					...bytes.slice(insertAt, deleteAt),
+					...bytes.slice(deleteAt + 2),
+				]),
+			);
+			await vscode.commands.executeCommand("hexEditor.compareSelected", a, [a, b]);
+			const docs = await waitForHexDocuments(a, b);
+			const original = docs.find(d => isFor(d, a))!;
+			const modified = docs.find(d => isFor(d, b))!;
+			for (const doc of [original, modified]) {
+				// The webview handles host messages once it's ready.
+				await waitFor(() => {
+					messagingFor(doc).sendEvent({ type: MessageType.SetFocusedByte, offset: 1 });
+					return doc.selectionState.focused === 1;
+				});
+			}
+			return { original, modified };
+		};
+
+		const messagingFor = (doc: HexDocument) => [...registry.getMessaging(doc)][0];
+
+		const waitFor = async (predicate: () => boolean) => {
+			for (const deadline = Date.now() + 10_000; Date.now() < deadline;) {
+				if (predicate()) {
+					return;
+				}
+				await new Promise(r => setTimeout(r, 100));
+			}
+			expect(predicate()).to.equal(true, "timed out");
+		};
+
+		it("makes the focused side active", async () => {
+			const { original, modified } = await openDiff();
+			await waitFor(() => registry.activeDocument === modified);
+
+			await messagingFor(original).messageHandler({ type: MessageType.EditorFocused });
+			expect(registry.activeDocument).to.equal(original);
+		});
+
+		it("exchanges file offsets with the webview", async () => {
+			const { original } = await openDiff();
+			await messagingFor(original).messageHandler({ type: MessageType.EditorFocused });
+
+			// The selection includes the 4 cells of padding at the insertion.
+			messagingFor(original).sendEvent({
+				type: MessageType.SetFocusedByteRange,
+				startingOffset: insertAt - 2,
+				endingOffset: insertAt + 1,
+			});
+			await waitFor(() => original.selectionState.focused === insertAt - 2);
+			expect(original.selectionState.selected).to.equal(4);
+
+			messagingFor(original).sendEvent({ type: MessageType.SetFocusedByte, offset: deleteAt });
+			await waitFor(() => original.selectionState.focused === deleteAt);
+			await vscode.commands.executeCommand("hexEditor.copyOffsetAsHex");
+			expect(await vscode.env.clipboard.readText()).to.equal(deleteAt.toString(16).toUpperCase());
+		});
+	});
+
 	it("ignores invalid arguments", async () => {
 		const { a, b } = await createFiles(".dat");
 		for (const selected of [undefined, 5, [a], [a, "b"]]) {

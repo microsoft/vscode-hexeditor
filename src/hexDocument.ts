@@ -177,6 +177,18 @@ export class HexDocument extends Disposable implements vscode.CustomDocument {
 	}
 
 	/**
+	 * For a side of the diff view, which side it is, and the token it shares
+	 * with the other side.
+	 */
+	public get diffSide(): { side: "original" | "modified"; token: string } | undefined {
+		if (!this.diffModel) {
+			return undefined;
+		}
+		const { side, token } = parseQuery(this.uri.query);
+		return side && token !== undefined ? { side, token } : undefined;
+	}
+
+	/**
 	 * Reads decorators from models, returning an array of all
 	 * decorators.
 	 */
