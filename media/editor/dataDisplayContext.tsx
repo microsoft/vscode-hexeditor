@@ -5,7 +5,14 @@ import { MessageType } from "../../shared/protocol";
 import { Range, RangeDirection, getRangeSelectionsFromStack } from "../../shared/util/range";
 import _style from "./dataDisplayContext.css";
 import { IRowSelection } from "./rowSelection";
-import { getWebviewState, messageHandler, registerHandler, setWebviewState } from "./state";
+import {
+	displayOffsets,
+	getWebviewState,
+	messageHandler,
+	registerHandler,
+	setWebviewState,
+	store,
+} from "./state";
 import { throwOnUndefinedAccessInDev } from "./util";
 
 const style = throwOnUndefinedAccessInDev(_style);
@@ -320,9 +327,11 @@ export class DisplayContext {
 	}
 
 	private publishSelections() {
+		// Count the bytes of the file, not the padding in the diff view.
+		const map = store.get(displayOffsets);
 		let selected = 0;
 		for (const range of this.getSelectionRanges()) {
-			selected += range.size;
+			selected += map.toFile(range.end) - map.toFile(range.start);
 		}
 
 		setWebviewState(

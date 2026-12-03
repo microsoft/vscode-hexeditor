@@ -104,6 +104,9 @@ const RowAddress: React.FC<{ offset: number; columnWidth: number; fileSize: numb
 }) => {
 	const ctx = useDisplayContext();
 	const isActive = useIsActiveRow(offset, columnWidth);
+	// In the diff view, rows show the file offset of their first byte, and
+	// rows that are all padding show none, like padding lines in VS Code's diff editor.
+	const address = useAtomValue(select.displayOffsets).getRowAddress(offset, columnWidth);
 
 	const onMouseDown = (e: React.MouseEvent) => {
 		if (e.button !== 0) {
@@ -143,7 +146,11 @@ const RowAddress: React.FC<{ offset: number; columnWidth: number; fileSize: numb
 			onMouseDown={onMouseDown}
 			onMouseEnter={onMouseEnter}
 		>
-			{offset.toString(16).padStart(8, "0")}
+			{address === undefined ? (
+				<span style={{ visibility: "hidden" }}>00000000</span>
+			) : (
+				address.toString(16).padStart(8, "0")
+			)}
 		</Address>
 	);
 };

@@ -76,6 +76,7 @@ const hasValidOffsets = (message: FromWebviewMessage, pageSize: number): boolean
 				isByteCount(message.offset) && isByteCount(message.bytes) && message.bytes <= pageSize * 2
 			);
 		case MessageType.SetInspectByte:
+			return message.offset === undefined || isByteCount(message.offset);
 		case MessageType.DoPaste:
 		case MessageType.RequestPaste:
 			return isByteCount(message.offset);
@@ -651,6 +652,10 @@ export class HexEditorProvider implements vscode.CustomEditorProvider<HexDocumen
 				document.searchProvider.start(messaging, request);
 				return;
 			case MessageType.SetInspectByte:
+				if (message.offset === undefined) {
+					this._dataInspectorView.handleEditorMessage({ method: "clear" });
+					break;
+				}
 				this._dataInspectorView.handleEditorMessage({
 					method: "update",
 					data: getCorrectArrayBuffer(

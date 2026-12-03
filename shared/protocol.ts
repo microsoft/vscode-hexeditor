@@ -244,7 +244,8 @@ export interface CancelSearchMessage {
 
 export interface SetInspectByteMessage {
 	type: MessageType.SetInspectByte;
-	offset: number;
+	/** Undefined if the focused cell isn't a byte of the file, such as padding in the diff view. */
+	offset: number | undefined;
 }
 
 /** Number of bytes the data inspectors read, enough for the widest inspected type (GUID). */

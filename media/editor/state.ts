@@ -5,6 +5,7 @@
 import { atom, createStore, type Atom, type Getter, type SetStateAction } from "jotai";
 import { atomFamily } from "jotai-family";
 import { HexDecorator, HexDecoratorType } from "../../shared/decorators";
+import { DisplayOffsetMap, toDisplayOffsets, toFileOffsets } from "../../shared/diffOffsets";
 import {
 	buildEditTimeline,
 	HexDocumentEdit,
@@ -24,6 +25,7 @@ import {
 	SearchResultsWithProgress,
 	SetEditsMessage,
 	ToWebviewMessage,
+	WebviewMessage,
 } from "../../shared/protocol";
 import { deserializeEdits, serializeEdits } from "../../shared/serialization";
 import { binarySearch } from "../../shared/util/binarySearch";
@@ -66,6 +68,14 @@ export const registerHandler = <T extends ToWebviewMessage["type"]>(
 	}
 };
 
+/**
+ * Gets the map between displayed and file offsets, once the editor is ready.
+ * The webview works with displayed offsets, which include the padding of the
+ * diff view, but exchanges file offsets with the extension host.
+ */
+const getDisplayOffsets = (): DisplayOffsetMap | undefined =>
+	store.get(readyAtom) && store.get(displayOffsets);
+
 export const messageHandler = new MessageHandler<FromWebviewMessage, ToWebviewMessage>(
 	async msg => {
 		const h = handles[msg.type];
@@ -79,10 +89,18 @@ export const messageHandler = new MessageHandler<FromWebviewMessage, ToWebviewMe
 			}
 		}
 	},
-	msg => vscode.postMessage(msg),
+	msg => {
+		const map = getDisplayOffsets();
+		vscode.postMessage(map ? { ...msg, body: toFileOffsets(msg.body, map) } : msg);
+	},
 );
 
-window.addEventListener("message", ev => messageHandler.handleMessage(ev.data));
+window.addEventListener("message", (ev: MessageEvent<WebviewMessage<ToWebviewMessage>>) => {
+	const map = getDisplayOffsets();
+	messageHandler.handleMessage(
+		map ? { ...ev.data, body: toDisplayOffsets(ev.data.body, map) } : ev.data,
+	);
+});
 
 /** Store holding all webview state. Host messages write to it directly. */
 export const store = createStore();
@@ -136,7 +154,9 @@ export const initializeState = async (): Promise<void> => {
 	});
 	store.set(readyAtom, {
 		...ready,
-		initialOffset: vscode.getState()?.offset ?? ready.initialOffset,
+		initialOffset:
+			vscode.getState()?.offset ??
+			new DisplayOffsetMap(ready.decorators).toDisplay(ready.initialOffset),
 	});
 };
 
@@ -182,6 +202,9 @@ export const isReadonly = atom(get => getReady(get).isReadonly);
 export const codeSettings = atom(get => getReady(get).codeSettings);
 
 export const decorators = atom(get => getReady(get).decorators);
+
+/** Maps between displayed offsets, which include the padding of the diff view, and file offsets. */
+export const displayOffsets = atom(get => new DisplayOffsetMap(get(decorators)));
 
 export const showReadonlyWarningForEl = atom<HTMLElement | null>(null);
 

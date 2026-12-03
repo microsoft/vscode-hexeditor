@@ -123,6 +123,34 @@ describe("HexEditorProvider", () => {
 		expect(sent[0].data?.byteLength).to.be.at.least(widestType);
 	});
 
+	it("clears the sidebar data inspector for cells that aren't bytes of the file", async () => {
+		const sent: { method: string }[] = [];
+		const dataInspectorView = { handleEditorMessage: (m: (typeof sent)[0]) => sent.push(m) };
+		const provider = new HexEditorProvider(
+			{} as any,
+			{} as any,
+			dataInspectorView as any,
+			{} as any,
+		);
+		const document = new HexDocument(
+			new HexDocumentModel({
+				accessor: await getTestFileAccessor(new Uint8Array(4)),
+				isFiniteSize: true,
+				supportsLengthChanges: true,
+			}),
+			false,
+			0,
+		);
+
+		await (provider as any).onMessage(undefined, document, {
+			type: MessageType.SetInspectByte,
+			offset: undefined,
+		});
+		document.dispose();
+
+		expect(sent).to.deep.equal([{ method: "clear" }]);
+	});
+
 	it("tells the webview it saved when saving as the document's own file", async () => {
 		const sent: unknown[] = [];
 		const registry = { getMessaging: () => [{ sendEvent: (m: unknown) => sent.push(m) }] };
