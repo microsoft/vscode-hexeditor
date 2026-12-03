@@ -111,7 +111,7 @@ const reportError = (document: HexDocument, error: unknown) => {
 };
 
 /** Finds the tabs of hex editors for the resource. */
-const findTabs = (uri: vscode.Uri) =>
+export const findTabs = (uri: vscode.Uri) =>
 	vscode.window.tabGroups.all
 		.flatMap(group => group.tabs)
 		.filter(

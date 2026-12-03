@@ -147,6 +147,12 @@
         "title": "%hexEditor.openInHexEditor%"
       },
       {
+        "command": "hexEditor.reopenWithTextEditor",
+        "category": "%name%",
+        "title": "%hexEditor.reopenWithTextEditor%",
+        "icon": "$(go-to-file)"
+      },
+      {
         "command": "hexEditor.goToOffset",
         "category": "%name%",
         "title": "%hexEditor.goToOffset%"
@@ -257,13 +263,22 @@
         {
           "command": "hexEditor.openInHexEditor",
           "when": "false"
+        },
+        {
+          "command": "hexEditor.reopenWithTextEditor",
+          "when": "activeCustomEditorId == hexEditor.hexedit && resourceScheme != vscode-debug-memory && resourceScheme != hexdiff"
         }
       ],
       "editor/title": [
         {
           "command": "hexEditor.openFile",
           "group": "navigation@1",
-          "when": "activeEditor && config.hexeditor.showOpenFileButton"
+          "when": "activeEditor && config.hexeditor.showOpenFileButton && activeCustomEditorId != hexEditor.hexedit && resourceScheme != hexdiff"
+        },
+        {
+          "command": "hexEditor.reopenWithTextEditor",
+          "group": "navigation@1",
+          "when": "activeCustomEditorId == hexEditor.hexedit && resourceScheme != vscode-debug-memory && resourceScheme != hexdiff"
         },
         {
           "command": "hexEditor.goToPreviousDifference",

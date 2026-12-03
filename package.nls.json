@@ -14,6 +14,7 @@
 	"hexeditor.defaultEditMode.replace": "Typed bytes overwrite the focused byte.",
 	"hexEditor.openFile": "Open Active File in Hex Editor",
 	"hexEditor.openInHexEditor": "Open in Hex Editor",
+	"hexEditor.reopenWithTextEditor": "Reopen with Text Editor",
 	"hexEditor.goToOffset": "Go To Offset",
 	"hexEditor.selectBetweenOffsets": "Select Between Offsets",
 	"hexEditor.copyAs": "Copy As...",

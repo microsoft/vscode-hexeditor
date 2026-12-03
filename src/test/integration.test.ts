@@ -350,6 +350,30 @@ describe("hex editor (integration)", function () {
 		expect(vscode.window.tabGroups.all.flatMap(g => g.tabs)).to.deep.equal([]);
 	});
 
+	it("reopens hex editors with the text editor", async () => {
+		const tabInputs = (uri: vscode.Uri) =>
+			vscode.window.tabGroups.all
+				.flatMap(g => g.tabs)
+				.map(tab => tab.input)
+				.filter(input => (input as { uri?: unknown }).uri?.toString() === uri.toString());
+		const reopensWithText = (uri: vscode.Uri) =>
+			waitFor(() => {
+				const inputs = tabInputs(uri);
+				return inputs.length === 1 && inputs[0] instanceof vscode.TabInputText;
+			}, "the text editor to replace the hex editor");
+		const hello = Array.from(new TextEncoder().encode("hello"));
+
+		// Editor title buttons pass their editor's file.
+		const first = await open(hello);
+		await vscode.commands.executeCommand("hexEditor.reopenWithTextEditor", first.uri);
+		await reopensWithText(first.uri);
+
+		// The command palette reopens the active hex editor.
+		const second = await open(hello);
+		await vscode.commands.executeCommand("hexEditor.reopenWithTextEditor");
+		await reopensWithText(second.uri);
+	});
+
 	describe("when the file changes on disk", () => {
 		const showWarningMessage = vscode.window.showWarningMessage;
 		let prompts: string[];

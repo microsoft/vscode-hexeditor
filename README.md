@@ -18,6 +18,8 @@ There are several ways to open a file in the hex editor:
 3. Trigger the command palette (<kbd>F1</kbd>) -> Hex Editor: Open Active File in Hex Editor
 4. Trigger the command palette (<kbd>F1</kbd>) -> Reopen Editor With... -> Hex Editor
 
+To go back to the text editor, use the "Reopen with Text Editor" button in the title of the hex editor, or run "Hex Editor: Reopen with Text Editor" from the command palette.
+
 The hex editor can be set as the default editor for certain file types by using the `workbench.editorAssociations` setting. For example, this would associate all files with extensions `.hex` and `.ini` to use the hex editor by default:
 
 ```json

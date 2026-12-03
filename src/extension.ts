@@ -10,7 +10,7 @@ import { DataInspectorView } from "./dataInspectorView";
 import { goToDifference } from "./diffNavigation";
 import { showGoToOffset } from "./goToOffset";
 import { HexDiffFSProvider } from "./hexDiffFS";
-import { HexEditorProvider } from "./hexEditorProvider";
+import { findTabs, HexEditorProvider } from "./hexEditorProvider";
 import { HexEditorRegistry } from "./hexEditorRegistry";
 import { prepareLazyInitDiffWorker } from "./initWorker";
 import { goToNonZeroByte } from "./nonZeroByte";
@@ -47,6 +47,28 @@ function openWithHexEditor(resource: unknown) {
 	}
 }
 
+/**
+ * Replaces the hex editor of the given resource, or else the active hex
+ * editor, with a text editor. Editor title menus pass the resource of their
+ * editor.
+ */
+async function reopenWithTextEditor(resource?: unknown) {
+	const activeTab = vscode.window.tabGroups.activeTabGroup.activeTab;
+	const [tab] =
+		resource instanceof vscode.Uri
+			? findTabs(resource)
+			: activeTab?.input instanceof vscode.TabInputCustom
+				? findTabs(activeTab.input.uri).filter(tab => tab === activeTab)
+				: [];
+	if (!tab) {
+		return;
+	}
+	const { uri } = tab.input as vscode.TabInputCustom;
+	await vscode.commands.executeCommand("vscode.openWith", uri, "default", tab.group.viewColumn);
+	// That opens the text editor next to the hex editor instead of replacing it.
+	await vscode.window.tabGroups.close(tab);
+}
+
 export async function activate(context: vscode.ExtensionContext) {
 	// Prepares the worker to be lazily initialized
 	const initWorker = prepareLazyInitDiffWorker(context.extensionUri, workerDispose =>
@@ -71,6 +93,10 @@ export async function activate(context: vscode.ExtensionContext) {
 	const openWithCommand = vscode.commands.registerCommand(
 		"hexEditor.openInHexEditor",
 		openWithHexEditor,
+	);
+	const reopenWithTextEditorCommand = vscode.commands.registerCommand(
+		"hexEditor.reopenWithTextEditor",
+		reopenWithTextEditor,
 	);
 	const goToOffsetCommand = vscode.commands.registerCommand("hexEditor.goToOffset", () => {
 		const first = registry.activeMessaging[Symbol.iterator]().next();
@@ -164,6 +190,7 @@ export async function activate(context: vscode.ExtensionContext) {
 	context.subscriptions.push(switchEditModeCommand);
 	context.subscriptions.push(reopenWithCommand);
 	context.subscriptions.push(openWithCommand);
+	context.subscriptions.push(reopenWithTextEditorCommand);
 	context.subscriptions.push(copyOffsetAsDec, copyOffsetAsHex);
 	context.subscriptions.push(goToNextNonZeroByteCommand, goToPreviousNonZeroByteCommand);
 	context.subscriptions.push(goToNextDifferenceCommand, goToPreviousDifferenceCommand);
