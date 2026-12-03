@@ -9,9 +9,13 @@ import RegexIcon from "@vscode/codicons/src/icons/regex.svg";
 import ReplaceAll from "@vscode/codicons/src/icons/replace-all.svg";
 import Replace from "@vscode/codicons/src/icons/replace.svg";
 import SearchStop from "@vscode/codicons/src/icons/search-stop.svg";
-import { useAtom, useAtomValue } from "jotai";
+import { useAtom, useAtomValue, useSetAtom, useStore } from "jotai";
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { HexDocumentEditOp, HexDocumentReplaceEdit } from "../../shared/hexDocumentModel";
+import {
+	HexDocumentEdit,
+	HexDocumentEditOp,
+	HexDocumentReplaceEdit,
+} from "../../shared/hexDocumentModel";
 import {
     LiteralSearchQuery,
     MessageType,
@@ -132,8 +136,15 @@ export const FindWidget: React.FC = () => {
 	const dimensions = useAtomValue(select.dimensions);
 	const columnWidth = useAtomValue(select.columnWidth);
 	const ctx = useDisplayContext();
+	const store = useStore();
 	const textFieldRef = useRef<HTMLInputElement | null>(null);
 	const edits = useAtomValue(select.edits);
+	const setHighlights = useSetAtom(select.searchHighlights);
+	/**
+	 * Edits the results were found in. Other edits can change or move the
+	 * matched bytes, so the results aren't highlighted until the search re-runs.
+	 */
+	const resultsEdits = useRef<readonly HexDocumentEdit[] | undefined>(undefined);
 	/**
 	 * Length of the "edits" after expected replacements were made. The query
 	 * needs to be re-run if other edits get made and edits.length !== replacedEditLength.
@@ -194,6 +205,7 @@ export const FindWidget: React.FC = () => {
 		let started = false;
 		const timeout = setTimeout(() => {
 			started = true;
+			resultsEdits.current = store.get(select.edits);
 			setResults({ progress: 0, results: [] });
 			select.messageHandler.sendEvent({
 				type: MessageType.SearchRequest,
@@ -220,6 +232,20 @@ export const FindWidget: React.FC = () => {
 		edits.length - safeReplacedEditsLen.current,
 		results.outdated,
 	]);
+
+	// Nothing is searched for an empty or invalid query, so its results would never update.
+	const hasQuery = query.length > 0 && typeof queryOrError !== "string";
+	useEffect(() => {
+		const isUpToDate = !results.outdated && edits === resultsEdits.current;
+		setHighlights(
+			visible && hasQuery && isUpToDate
+				? {
+						results: results.results,
+						current: selectedResult === undefined ? undefined : results.results[selectedResult],
+					}
+				: select.noSearchHighlights,
+		);
+	}, [visible, hasQuery, results, selectedResult, edits]);
 
 	const closeWidget = () => {
 		const prev = previouslyFocusedElement.current;
@@ -311,6 +337,8 @@ export const FindWidget: React.FC = () => {
 		const edit = searchResultToEdit(replaceOrError)(selected);
 		safeReplacedEditsLen.current = edits.length + 1;
 		ctx.edit(edit);
+		// The remaining results are shifted to match the edit below.
+		resultsEdits.current = store.get(select.edits);
 
 		// Remove the result we replaced, and shift their ranges if necessary
 		let nextResults = results.results.filter(r => r !== selected);
@@ -337,6 +365,7 @@ export const FindWidget: React.FC = () => {
 			ctx.edit(
 				results.results.map(searchResultToEdit(replaceOrError)).sort((a, b) => b.offset - a.offset),
 			);
+			resultsEdits.current = store.get(select.edits);
 			safeReplacedEditsLen.current = edits.length + results.results.length;
 			setResults({ progress: 1, results: [] });
 			setSelectedResult(undefined);

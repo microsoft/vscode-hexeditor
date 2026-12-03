@@ -3,7 +3,7 @@
 
 import { useAtomValue, useSetAtom, useStore } from "jotai";
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { HexDecorator } from "../../shared/decorators";
+import { HexDecorator, HexDecoratorType } from "../../shared/decorators";
 import { EditRangeOp, HexDocumentEditOp } from "../../shared/hexDocumentModel";
 import {
 	CopyFormat,
@@ -28,6 +28,7 @@ import {
 	useIsUnsaved,
 } from "./dataDisplayContext";
 import { DataInspectorAside } from "./dataInspector";
+import { FindMatchFlags, getRowFindMatches } from "./findMatches";
 import { useGlobalHandler, useLastAsyncAtomValue, useSize } from "./hooks";
 import { getNavigationDelta } from "./keyboardNavigation";
 import { getRowSelectionRange } from "./rowSelection";
@@ -932,6 +933,27 @@ const DataCell: React.FC<
 	);
 };
 
+/** Gets the classes that highlight a byte with the {@link FindMatchFlags}. */
+const getFindMatchClass = (flags: number): string | undefined => {
+	if (flags & FindMatchFlags.Current) {
+		return clsx(
+			style.dataCellCurrentFindMatch,
+			!!(flags & FindMatchFlags.CurrentStart) && style.dataCellFindMatchStart,
+			!!(flags & FindMatchFlags.CurrentEnd) && style.dataCellFindMatchEnd,
+		);
+	}
+
+	if (flags & FindMatchFlags.Match) {
+		return clsx(
+			style.dataCellFindMatch,
+			!!(flags & FindMatchFlags.MatchStart) && style.dataCellFindMatchStart,
+			!!(flags & FindMatchFlags.MatchEnd) && style.dataCellFindMatchEnd,
+		);
+	}
+
+	return undefined;
+};
+
 const DataRowContents: React.FC<{
 	offset: number;
 	width: number;
@@ -945,6 +967,10 @@ const DataRowContents: React.FC<{
 	for (const byte of rawBytes) {
 		memoValue += "," + byte;
 	}
+
+	const highlights = useAtomValue(select.searchHighlights);
+	const findMatches = getRowFindMatches(highlights.results, highlights.current, offset, width);
+	const findMatchesKey = findMatches ? findMatches.join(",") : "";
 
 	const { bytes, chars } = useMemo(() => {
 		const bytes: React.ReactElement[] = [];
@@ -989,10 +1015,19 @@ const DataRowContents: React.FC<{
 				continue;
 			}
 
+			// Padding in the diff view isn't part of a match, even one around it.
+			const findMatchClass =
+				findMatches && decorator?.type !== HexDecoratorType.Empty
+					? getFindMatchClass(findMatches[i])
+					: undefined;
+
 			bytes.push(
 				<DataCell
 					key={i}
-					className={clsx(decorator !== undefined && HexDecoratorStyles[decorator.type])}
+					className={clsx(
+						decorator !== undefined && HexDecoratorStyles[decorator.type],
+						findMatchClass,
+					)}
 					offset={boffset}
 					isChar={false}
 					isAppend={false}
@@ -1013,6 +1048,7 @@ const DataRowContents: React.FC<{
 						className={clsx(
 							char === undefined ? style.nonGraphicChar : undefined,
 							decorator !== undefined && HexDecoratorStyles[decorator.type],
+							findMatchClass,
 						)}
 						value={value}
 					>
@@ -1023,7 +1059,15 @@ const DataRowContents: React.FC<{
 		}
 
 		return { bytes, chars };
-	}, [memoValue, offset, width, decorators, showDecodedText, isRowWithInsertDataCell]);
+	}, [
+		memoValue,
+		offset,
+		width,
+		decorators,
+		showDecodedText,
+		isRowWithInsertDataCell,
+		findMatchesKey,
+	]);
 
 	return (
 		<>

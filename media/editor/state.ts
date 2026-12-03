@@ -28,6 +28,7 @@ import {
 	ReadRangeResponseMessage,
 	ReadyResponseMessage,
 	SavedMessage,
+	SearchResult,
 	SearchResultsWithProgress,
 	SetEditsMessage,
 	ToWebviewMessage,
@@ -670,3 +671,18 @@ onHostMessage(MessageType.SearchProgress, msg => {
 		results: prev.results.concat(msg.data.results),
 	}));
 });
+
+export interface ISearchHighlights {
+	/** Matches to highlight, sorted by offset. */
+	results: readonly SearchResult[];
+	/** The match the find widget is on, if any. */
+	current?: SearchResult;
+}
+
+export const noSearchHighlights: ISearchHighlights = { results: [] };
+
+/**
+ * Search matches the data display highlights. The find widget sets them while
+ * it's open and its results are up to date.
+ */
+export const searchHighlights = atom<ISearchHighlights>(noSearchHighlights);
