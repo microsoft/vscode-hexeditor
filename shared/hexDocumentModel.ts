@@ -242,11 +242,17 @@ export class HexDocumentModel {
 	 * Persists changes to the file.
 	 */
 	public save(): Promise<void> {
-		const toSave = this._edits.slice(this.unsavedEditIndex);
-		if (toSave.length === 0) {
+		if (this.isSynced) {
 			return Promise.resolve();
 		}
 		return this.saveGuard.execute(async () => {
+			// Snapshot the edits once we hold the guard: a save queued behind another
+			// must not re-count edits that the earlier save already persisted.
+			const toSave = this._edits.slice(this.unsavedEditIndex);
+			if (toSave.length === 0) {
+				return;
+			}
+
 			// for length changes, we must rewrite the entire file. Or at least from
 			// the offset of the first edit. For replacements we can selectively write.
 			if (
@@ -293,11 +299,12 @@ export class HexDocumentModel {
 		return {
 			undo: () => {
 				// If the file wasn't saved, just removed the pending edits.
-				// Otherwise, append reversed edits.
+				// Otherwise, append reversed edits. Each edit applies to the result of
+				// the previous one, so they must be reversed last-to-first.
 				if (this.unsavedEditIndex <= index) {
 					this._edits.splice(index, edits.length);
 				} else {
-					this._edits.push(...edits.map(reverseEdit));
+					this._edits.push(...edits.map(reverseEdit).reverse());
 				}
 				this.getAllEditTimeline.forget();
 				this.getUnsavedEditTimeline.forget();

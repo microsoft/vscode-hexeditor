@@ -1,25 +1,87 @@
 name: Build and Test
 
 on:
+  # Any base branch, so stacked pull requests are tested too
   pull_request:
+  push:
     branches: [main]
 
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
-  build:
-    runs-on: ubuntu-latest
+  test:
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    permissions:
+      contents: read
 
     strategy:
+      fail-fast: false
       matrix:
-        node-version: [20.x]
+        include:
+          - os: ubuntu-latest
+            coverage: true
+          - os: macos-latest
+          - os: windows-latest
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Use Node.js ${{ matrix.node-version }}
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
-          node-version: ${{ matrix.node-version }}
+          persist-credentials: false
+      - name: Use Node.js 24.x
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24.x
           cache: "npm"
-      - run: npm install
-      - run: npm run compile --if-present
+      - run: npm ci
+      - run: npm run compile
       - run: npm run lint
-      - run: xvfb-run -a npm run test
+
+      # VS Code needs a display, which Linux runners only have through xvfb
+      - name: Test
+        if: ${{ !matrix.coverage }}
+        run: ${{ runner.os == 'Linux' && 'xvfb-run -a ' || '' }}npm test
+      - name: Test with coverage
+        if: ${{ matrix.coverage }}
+        run: xvfb-run -a npm run test:coverage
+
+      - name: Coverage summary
+        if: ${{ matrix.coverage && !cancelled() && hashFiles('coverage/coverage-summary.json') != '' }}
+        run: |
+          node -e '
+            const total = require("./coverage/coverage-summary.json").total;
+            const rows = ["lines", "statements", "functions", "branches"].map(
+              k => `| ${k} | ${total[k].pct}% | ${total[k].covered} / ${total[k].total} |`,
+            );
+            console.log(["### Coverage", "", "| | % | covered |", "|---|---|---|", ...rows].join("\n"));
+          ' >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload coverage report
+        if: ${{ matrix.coverage && !cancelled() && hashFiles('coverage/lcov.info') != '' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage
+          path: |
+            coverage/
+            !coverage/tmp/
+          retention-days: 14
+
+  # The single check that branch protection requires, so the OS and Node
+  # versions above can change without editing the protection rule.
+  build:
+    needs: test
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Check that every test job passed
+        env:
+          RESULT: ${{ needs.test.result }}
+        run: |
+          echo "test jobs: $RESULT"
+          test "$RESULT" = "success"

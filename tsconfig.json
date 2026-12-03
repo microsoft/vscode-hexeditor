@@ -7,6 +7,10 @@
 			"DOM",
 			"DOM.Iterable"
 		],
+		"types": [
+			"node",
+			"mocha"
+		],
 		"outDir": "out",
 		"esModuleInterop": true,
 		"sourceMap": true,

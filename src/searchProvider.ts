@@ -1,6 +1,7 @@
 // Copyright (c) Microsoft Corporation.
 // Licensed under the MIT license.
 
+import * as vscode from "vscode";
 import { ExtensionHostMessageHandler, MessageType } from "../shared/protocol";
 import { ISearchRequest } from "./searchRequest";
 
@@ -19,8 +20,24 @@ export class SearchProvider {
 		this._request = request;
 
 		(async () => {
-			for await (const results of request.search()) {
-				messaging.sendEvent({ type: MessageType.SearchProgress, data: results });
+			try {
+				for await (const results of request.search()) {
+					messaging.sendEvent({ type: MessageType.SearchProgress, data: results });
+				}
+			} catch (e) {
+				// Searches that were stopped, for example because the document closed, can fail.
+				if (this._request !== request) {
+					return;
+				}
+				this._request = undefined;
+				// Finish the search, or the webview keeps waiting for it.
+				messaging.sendEvent({
+					type: MessageType.SearchProgress,
+					data: { results: [], progress: 1 },
+				});
+				vscode.window.showErrorMessage(
+					vscode.l10n.t("Search failed: {0}", e instanceof Error ? e.message : String(e)),
+				);
 			}
 		})();
 	}

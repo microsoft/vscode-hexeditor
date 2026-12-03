@@ -9,8 +9,8 @@ import RegexIcon from "@vscode/codicons/src/icons/regex.svg";
 import ReplaceAll from "@vscode/codicons/src/icons/replace-all.svg";
 import Replace from "@vscode/codicons/src/icons/replace.svg";
 import SearchStop from "@vscode/codicons/src/icons/search-stop.svg";
+import { useAtom, useAtomValue } from "jotai";
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { useRecoilState, useRecoilValue } from "recoil";
 import { HexDocumentEditOp, HexDocumentReplaceEdit } from "../../shared/hexDocumentModel";
 import {
     LiteralSearchQuery,
@@ -126,14 +126,14 @@ export const FindWidget: React.FC = () => {
 	const [isBinaryMode, setIsBinaryMode] = usePersistedState("find.isBinaryMode", false);
 	const [isRegexp, setIsRegexp] = usePersistedState("find.isRegexp", false);
 	const [isCaseSensitive, setIsCaseSensitive] = usePersistedState("find.isCaseSensitive", false);
-	const [results, setResults] = useRecoilState(select.searchResults);
+	const [results, setResults] = useAtom(select.searchResults);
 	const [selectedResult, setSelectedResult] = useState<number>();
-	const [offset, setOffset] = useRecoilState(select.offset);
-	const dimensions = useRecoilValue(select.dimensions);
-	const columnWidth = useRecoilValue(select.columnWidth);
+	const [offset, setOffset] = useAtom(select.offset);
+	const dimensions = useAtomValue(select.dimensions);
+	const columnWidth = useAtomValue(select.columnWidth);
 	const ctx = useDisplayContext();
 	const textFieldRef = useRef<HTMLInputElement | null>(null);
-	const edits = useRecoilValue(select.edits);
+	const edits = useAtomValue(select.edits);
 	/**
 	 * Length of the "edits" after expected replacements were made. The query
 	 * needs to be re-run if other edits get made and edits.length !== replacedEditLength.
@@ -142,7 +142,7 @@ export const FindWidget: React.FC = () => {
 	/** Whether the number of results is uncapped. */
 	const [isUncapped, setUncapped] = useState(false);
 	/** Element that was focused before the find widget was shown */
-	const previouslyFocusedElement = useRef<FocusedElement>();
+	const previouslyFocusedElement = useRef<FocusedElement | undefined>(undefined);
 
 	const queryOrError = getSearchQueryOrError(query, isBinaryMode, isRegexp);
 	const replaceOrError = getReplaceOrError(replace, isBinaryMode);
@@ -162,7 +162,7 @@ export const FindWidget: React.FC = () => {
 	);
 
 	const stopSearch = useCallback(
-		() => select.messageHandler.sendRequest({ type: MessageType.CancelSearch }),
+		() => select.messageHandler.sendEvent({ type: MessageType.CancelSearch }),
 		[],
 	);
 
@@ -181,7 +181,9 @@ export const FindWidget: React.FC = () => {
 	}, []);
 
 	useEffect(() => {
-		if (!query.length) {
+		// The query is persisted, so don't scan the whole file on open or after
+		// every edit while the widget is closed. Showing it re-runs the search.
+		if (!visible || !query.length) {
 			return;
 		}
 
@@ -193,7 +195,7 @@ export const FindWidget: React.FC = () => {
 		const timeout = setTimeout(() => {
 			started = true;
 			setResults({ progress: 0, results: [] });
-			select.messageHandler.sendRequest({
+			select.messageHandler.sendEvent({
 				type: MessageType.SearchRequest,
 				cap: isUncapped ? undefined : defaultResultCap,
 				query: queryOrError,
@@ -203,12 +205,13 @@ export const FindWidget: React.FC = () => {
 
 		return () => {
 			if (started) {
-				select.messageHandler.sendRequest({ type: MessageType.CancelSearch });
+				select.messageHandler.sendEvent({ type: MessageType.CancelSearch });
 			} else {
 				clearTimeout(timeout);
 			}
 		};
 	}, [
+		visible,
 		query,
 		JSON.stringify(queryOrError),
 		isUncapped,
@@ -349,7 +352,7 @@ export const FindWidget: React.FC = () => {
 			{results.progress < 1 && <VsProgressIndicator />}
 			{!ctx.isReadonly && (
 				<VsIconButton
-					title="Toggle Replace"
+					title={strings.toggleReplace}
 					onClick={toggleFindReplace}
 					className={style.replaceToggle}
 				>

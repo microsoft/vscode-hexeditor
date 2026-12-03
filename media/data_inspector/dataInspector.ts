@@ -1,7 +1,10 @@
 // Copyright (c) Microsoft Corporation.
 // Licensed under the MIT license.
 
+import { IDataInspectorStrings } from "../../shared/strings";
 import { inspectableTypes } from "../editor/dataInspectorProperties";
+
+declare const LOC_STRINGS: IDataInspectorStrings;
 
 /**
  * Gets (building if necessary) the input elements for each inspectable
@@ -75,7 +78,7 @@ export function populateDataInspector(arrayBuffer: ArrayBuffer, littleEndian: bo
 		const { convert, minBytes } = inspectableTypes[i];
 		if (dv.byteLength < minBytes) {
 			element.disabled = true;
-			element.value = "End of File";
+			element.value = LOC_STRINGS.endOfFile;
 		} else {
 			element.disabled = false;
 			element.value = convert(dv, littleEndian);

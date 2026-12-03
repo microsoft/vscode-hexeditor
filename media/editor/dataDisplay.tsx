@@ -1,8 +1,8 @@
 // Copyright (c) Microsoft Corporation.
 // Licensed under the MIT license
 
-import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useRecoilValue, useSetRecoilState } from "recoil";
+import { useAtomValue, useSetAtom, useStore } from "jotai";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { HexDecorator } from "../../shared/decorators";
 import { EditRangeOp, HexDocumentEditOp } from "../../shared/hexDocumentModel";
 import {
@@ -18,6 +18,7 @@ import _style from "./dataDisplay.css";
 import {
 	dataCellCls,
 	FocusedElement,
+	getDataCellElement,
 	useDisplayContext,
 	useIsFocused,
 	useIsHovered,
@@ -25,7 +26,9 @@ import {
 	useIsUnsaved,
 } from "./dataDisplayContext";
 import { DataInspectorAside } from "./dataInspector";
-import { useGlobalHandler, useLastAsyncRecoilValue } from "./hooks";
+import { useGlobalHandler, useLastAsyncAtomValue } from "./hooks";
+import { getNavigationDelta } from "./keyboardNavigation";
+import { getRowSelectionRange } from "./rowSelection";
 import * as select from "./state";
 import { strings } from "./strings";
 import {
@@ -34,6 +37,7 @@ import {
 	getAsciiCharacter,
 	getScrollDimensions,
 	HexDecoratorStyles,
+	isMac,
 	parseHexDigit,
 	throwOnUndefinedAccessInDev,
 } from "./util";
@@ -61,15 +65,87 @@ const DataCellGroup: React.FC<React.HTMLAttributes<HTMLDivElement>> = ({ childre
 	</div>
 );
 
-const Address: React.FC<React.HTMLAttributes<HTMLDivElement>> = ({ children, ...props }) => (
-	<div className={style.address} {...props}>
+const Address: React.FC<React.HTMLAttributes<HTMLDivElement>> = ({
+	children,
+	className,
+	...props
+}) => (
+	<div className={clsx(style.address, className)} {...props}>
 		{children}
 	</div>
 );
 
+/** Returns whether the focused byte is in the row starting at the offset. */
+const useIsActiveRow = (offset: number, columnWidth: number): boolean => {
+	const ctx = useDisplayContext();
+	const isInRow = (element: FocusedElement | undefined) =>
+		!!element && element.byte >= offset && element.byte < offset + columnWidth;
+	const [isActive, setIsActive] = useState(() => isInRow(ctx.focusedElement));
+
+	useEffect(() => {
+		setIsActive(isInRow(ctx.focusedElement));
+		const disposable = ctx.onDidFocus(element => setIsActive(isInRow(element)));
+		return () => disposable.dispose();
+	}, [offset, columnWidth]);
+
+	return isActive;
+};
+
+/** Offset shown in the gutter of a row. Clicking or dragging on it selects whole rows. */
+const RowAddress: React.FC<{ offset: number; columnWidth: number; fileSize: number }> = ({
+	offset,
+	columnWidth,
+	fileSize,
+}) => {
+	const ctx = useDisplayContext();
+	const isActive = useIsActiveRow(offset, columnWidth);
+
+	const onMouseDown = (e: React.MouseEvent) => {
+		if (e.button !== 0) {
+			return;
+		}
+
+		e.preventDefault();
+		const anchor = e.shiftKey && ctx.focusedElement ? ctx.focusedElement.byte : offset;
+		const rowSelection = { anchor, columnWidth, fileSize };
+		const range = getRowSelectionRange(rowSelection, offset);
+		if (!range) {
+			return;
+		}
+
+		ctx.isSelecting = undefined;
+		ctx.rowSelection = rowSelection;
+		if (!e.shiftKey) {
+			ctx.focusedElement = new FocusedElement(false, range.start);
+		}
+		if (e.ctrlKey || e.metaKey) {
+			ctx.addSelectionRange(range);
+		} else {
+			ctx.setSelectionRanges([range]);
+		}
+	};
+
+	const onMouseEnter = () => {
+		const range = ctx.rowSelection && getRowSelectionRange(ctx.rowSelection, offset);
+		if (range) {
+			ctx.replaceLastSelectionRange(range);
+		}
+	};
+
+	return (
+		<Address
+			className={isActive ? style.addressActive : undefined}
+			onMouseDown={onMouseDown}
+			onMouseEnter={onMouseEnter}
+		>
+			{offset.toString(16).padStart(8, "0")}
+		</Address>
+	);
+};
+
 export const DataHeader: React.FC = () => {
-	const editorSettings = useRecoilValue(select.editorSettings);
-	const inspectorLocation = useRecoilValue(select.dataInspectorLocation);
+	const editorSettings = useAtomValue(select.editorSettings);
+	const inspectorLocation = useAtomValue(select.dataInspectorLocation);
 
 	return (
 		<div className={style.header}>
@@ -103,7 +179,7 @@ const DataInspector: React.FC = () => {
 	const [isInspecting, setIsInspecting] = useState(false);
 	return (
 		<DataCellGroup style={{ position: "relative", flexGrow: 1 }}>
-			{isInspecting ? "Data Inspector" : null}
+			{isInspecting ? strings.dataInspector : null}
 			<div
 				className={style.dataInspectorWrap}
 				style={{ "--scrollbar-width": `${getScrollDimensions().width}px` } as React.CSSProperties}
@@ -116,14 +192,15 @@ const DataInspector: React.FC = () => {
 
 export const DataDisplay: React.FC = () => {
 	const containerRef = useRef<HTMLDivElement | null>(null);
-	const setOffset = useSetRecoilState(select.offset);
-	const setScrollBounds = useSetRecoilState(select.scrollBounds);
-	const columnWidth = useRecoilValue(select.columnWidth);
-	const dimensions = useRecoilValue(select.dimensions);
-	const fileSize = useRecoilValue(select.fileSize);
-	const copyType = useRecoilValue(select.copyType);
-	const allEditTimeline = useRecoilValue(select.allEditTimeline);
-	const unsavedEditIndex = useRecoilValue(select.unsavedEditIndex);
+	const setOffset = useSetAtom(select.offset);
+	const setScrollBounds = useSetAtom(select.scrollBounds);
+	const columnWidth = useAtomValue(select.columnWidth);
+	const dimensions = useAtomValue(select.dimensions);
+	const fileSize = useAtomValue(select.fileSize);
+	const copyType = useAtomValue(select.copyType);
+	const allEditTimeline = useAtomValue(select.allEditTimeline);
+	const unsavedEditIndex = useAtomValue(select.unsavedEditIndex);
+	const setReadonlyWarning = useSetAtom(select.showReadonlyWarningForEl);
 	const ctx = useDisplayContext();
 	const [pasting, setPasting] = useState<
 		{ target: HTMLElement; offset: number; data: string } | undefined
@@ -132,6 +209,7 @@ export const DataDisplay: React.FC = () => {
 	useEffect(() => {
 		const l = () => {
 			ctx.isSelecting = undefined;
+			ctx.rowSelection = undefined;
 		};
 		window.addEventListener("mouseup", l, { passive: true });
 		return () => window.removeEventListener("mouseup", l);
@@ -193,54 +271,70 @@ export const DataDisplay: React.FC = () => {
 		ctx.unsavedRanges = unsavedRanges;
 	}, [allEditTimeline, unsavedEditIndex]);
 
+	const isDataFocused = () =>
+		document.activeElement === document.body ||
+		!!containerRef.current?.contains(document.activeElement);
+
+	const store = useStore();
+	const selectAllBytes = useCallback(() => {
+		if (fileSize === undefined) {
+			return false;
+		}
+
+		ctx.isSelecting = undefined;
+		if (!ctx.focusedElement && fileSize > 0) {
+			// Copying needs a focused byte, so focus the first visible one to avoid scrolling.
+			const firstVisible = store.get(select.offset);
+			ctx.focusedElement = new FocusedElement(false, Math.min(firstVisible, fileSize - 1));
+		}
+		ctx.setSelectionRanges(fileSize > 0 ? [new Range(0, fileSize)] : []);
+		return true;
+	}, [fileSize, store]);
+
+	// "Select All" from the keyboard, the Edit menu, or VS Code (which runs
+	// `document.execCommand("selectAll")` in the webview) dispatches `selectstart`
+	// on the body when focus isn't in an editable element. Select all bytes
+	// instead of letting the browser select all of the text on the page.
+	useGlobalHandler(
+		"selectstart",
+		(e: Event) => {
+			if (e.target === document.body && isDataFocused() && selectAllBytes()) {
+				e.preventDefault();
+			}
+		},
+		[selectAllBytes],
+	);
+
 	useGlobalHandler(
 		"keydown",
 		(e: KeyboardEvent) => {
 			// handle keydown events not sent to a more specific element. The user can
 			// scroll to a point where the 'focused' element is no longer rendered,
 			// but we still want to allow use of arrow keys.
+			if (!isDataFocused()) {
+				return;
+			}
+
 			if (
-				document.activeElement !== document.body &&
-				!containerRef.current?.contains(document.activeElement)
+				(isMac ? e.metaKey : e.ctrlKey) &&
+				!e.altKey &&
+				!e.shiftKey &&
+				e.key.toLowerCase() === "a"
 			) {
+				if (selectAllBytes()) {
+					e.preventDefault();
+				}
 				return;
 			}
 
 			const current = ctx.focusedElement || FocusedElement.zero;
-			const displayedBytes = select.getDisplayedBytes(dimensions, columnWidth);
-
-			let delta = 0;
-			switch (e.key) {
-				case "ArrowLeft":
-					delta = -1;
-					break;
-				case "ArrowRight":
-					delta = 1;
-					break;
-				case "ArrowDown":
-					delta = columnWidth;
-					break;
-				case "ArrowUp":
-					delta = -columnWidth;
-					break;
-				case "Home":
-					delta = -current.byte;
-					break;
-				case "End":
-					delta = fileSize === undefined ? displayedBytes : fileSize - current.byte - 1;
-					break;
-				case "PageUp":
-					delta = -displayedBytes;
-					break;
-				case "PageDown":
-				case "Space":
-					delta = displayedBytes;
-					break;
-			}
-
-			if (e.altKey) {
-				delta *= 8;
-			}
+			const delta = getNavigationDelta(e, {
+				byte: current.byte,
+				columnWidth,
+				displayedBytes: select.getDisplayedBytes(dimensions, columnWidth),
+				fileSize,
+				isMac,
+			});
 
 			const next = new FocusedElement(
 				current.char,
@@ -278,12 +372,17 @@ export const DataDisplay: React.FC = () => {
 				ctx.setSelectionRanges([Range.single(next.byte)]);
 			}
 		},
-		[dimensions, columnWidth, fileSize],
+		[dimensions, columnWidth, fileSize, selectAllBytes],
 	);
 
 	useGlobalHandler<ClipboardEvent>("paste", evt => {
 		const target = document.activeElement;
 		if (!(target instanceof HTMLElement) || !target.classList.contains(dataCellCls)) {
+			return;
+		}
+
+		if (ctx.isReadonly) {
+			setReadonlyWarning(target);
 			return;
 		}
 
@@ -303,6 +402,36 @@ export const DataDisplay: React.FC = () => {
 		}
 	});
 
+	useGlobalHandler<ClipboardEvent>(
+		"cut",
+		evt => {
+			const focused = ctx.focusedElement;
+			if (!focused || !isDataFocused()) {
+				return;
+			}
+
+			evt.preventDefault();
+			if (ctx.isReadonly) {
+				setReadonlyWarning(getDataCellElement(focused) as HTMLElement | null);
+				return;
+			}
+
+			const deletes = ctx.getSelectionRanges().map(r => ({ start: r.start, end: r.end }));
+			if (!deletes.length) {
+				return;
+			}
+
+			select.messageHandler
+				.sendRequest<DeleteAcceptedMessage>({
+					type: MessageType.RequestDeletes,
+					deletes,
+					copyFormat: focused.char ? CopyFormat.Utf8 : copyType,
+				})
+				.then(() => ctx.setSelectionRanges([]));
+		},
+		[copyType],
+	);
+
 	const clearPasting = useCallback(() => setPasting(undefined), []);
 
 	return (
@@ -314,21 +443,21 @@ export const DataDisplay: React.FC = () => {
 };
 
 const DataRows: React.FC = () => {
-	const offset = useRecoilValue(select.offset);
-	const columnWidth = useRecoilValue(select.columnWidth);
-	const showDecodedText = useRecoilValue(select.showDecodedText);
-	const dimensions = useRecoilValue(select.dimensions);
-	const fileSize = useRecoilValue(select.fileSize) ?? Infinity;
+	const offset = useAtomValue(select.offset);
+	const columnWidth = useAtomValue(select.columnWidth);
+	const showDecodedText = useAtomValue(select.showDecodedText);
+	const dimensions = useAtomValue(select.dimensions);
+	const fileSize = useAtomValue(select.fileSize) ?? Infinity;
 
 	const displayedBytes = select.getDisplayedBytes(dimensions, columnWidth);
-	const dataPageSize = useRecoilValue(select.dataPageSize);
+	const dataPageSize = useAtomValue(select.dataPageSize);
 
 	const startPageNo = Math.floor(offset / dataPageSize);
 	const startPageStartsAt = startPageNo * dataPageSize;
 	const endPageNo = Math.floor((offset + displayedBytes) / dataPageSize);
 	const endPageStartsAt = endPageNo * dataPageSize;
 
-	const rows: React.ReactChild[] = [];
+	const rows: React.ReactElement[] = [];
 	// i === startPageStartsAt so that we always show at least 1 page, allowing users to append to empty files (#534)
 	for (let i = startPageStartsAt; i <= endPageStartsAt && (i === startPageStartsAt || i < fileSize); i += dataPageSize) {
 		rows.push(
@@ -392,17 +521,18 @@ interface IDataPageProps {
 	dimensions: select.IDimensions;
 }
 
+// Page data is read without Suspense so already-loaded data stays on screen
+// while a page reloads, and newly scrolled-to pages render their loading rows
+// directly instead of waiting on React's Suspense reveal throttling.
 const DataPage: React.FC<IDataPageProps> = props => (
 	<div className={style.dataPage} style={{ transform: `translateY(${props.top}px)` }}>
-		<Suspense fallback={<LoadingDataRows {...props} />}>
-			<DataPageContents {...props} />
-		</Suspense>
+		<DataPageContents {...props} />
 	</div>
 );
 
 const generateRows = (
 	props: IDataPageProps,
-	fn: (offset: number, isRowWithInsertDataCell: boolean) => React.ReactChild,
+	fn: (offset: number, isRowWithInsertDataCell: boolean) => React.ReactNode,
 ) => {
 	const rows: React.ReactNode[] = [];
 	let row = (props.rowsStart - props.pageStart) / props.columnWidth;
@@ -415,7 +545,7 @@ const generateRows = (
 				style={{ top: `${row++ * props.dimensions.rowPxHeight}px` }}
 			>
 				<DataCellGroup>
-					<Address>{i.toString(16).padStart(8, "0")}</Address>
+					<RowAddress offset={i} columnWidth={props.columnWidth} fileSize={props.fileSize} />
 				</DataCellGroup>
 				{fn(i, i === lastRowIndex)}
 			</div>,
@@ -434,9 +564,11 @@ const LoadingDataRows: React.FC<IDataPageProps> = props => (
 );
 
 const DataPageContents: React.FC<IDataPageProps> = props => {
-	const decorators = useRecoilValue(select.decoratorsPage(props.pageNo));
-	const dataPageSelector = select.editedDataPages(props.pageNo);
-	const [data] = useLastAsyncRecoilValue(dataPageSelector);
+	const decorators = useAtomValue(select.decoratorsPage(props.pageNo));
+	const data = useLastAsyncAtomValue(select.editedDataPages(props.pageNo));
+	if (data === undefined) {
+		return <LoadingDataRows {...props} />;
+	}
 
 	return (
 		<>
@@ -457,22 +589,30 @@ const DataPageContents: React.FC<IDataPageProps> = props => {
 	);
 };
 
-const DataCell: React.FC<{
-	offset: number;
-	value: number;
-	isChar: boolean;
-	isAppend: boolean;
-	className?: string;
-}> = ({ offset, value, className, children, isChar, isAppend }) => {
+const DataCell: React.FC<
+	React.PropsWithChildren<{
+		offset: number;
+		value: number;
+		isChar: boolean;
+		isAppend: boolean;
+		className?: string;
+	}>
+> = ({ offset, value, className, children, isChar, isAppend }) => {
 	const elRef = useRef<HTMLSpanElement | null>(null);
 	const focusedElement = new FocusedElement(isChar, offset);
 	const ctx = useDisplayContext();
-	const setReadonlyWarning = useSetRecoilState(select.showReadonlyWarningForEl);
-	const editMode = useRecoilValue(select.editMode);
+	const setReadonlyWarning = useSetAtom(select.showReadonlyWarningForEl);
+	const editMode = useAtomValue(select.editMode);
 
 	const onMouseEnter = useCallback(() => {
 		ctx.hoveredByte = focusedElement;
-		if (!isAppend && ctx.isSelecting !== undefined) {
+		if (ctx.rowSelection) {
+			// Keep selecting whole rows if a drag that started in the gutter moves over the data.
+			const range = getRowSelectionRange(ctx.rowSelection, offset);
+			if (range) {
+				ctx.replaceLastSelectionRange(range);
+			}
+		} else if (!isAppend && ctx.isSelecting !== undefined) {
 			ctx.replaceLastSelectionRange(Range.inclusive(ctx.isSelecting, offset));
 		}
 	}, [offset, focusedElement]);
@@ -480,7 +620,7 @@ const DataCell: React.FC<{
 	const onMouseLeave = useCallback(
 		(e: React.MouseEvent) => {
 			ctx.hoveredByte = undefined;
-			if (!isAppend && e.buttons & 1 && ctx.isSelecting === undefined) {
+			if (!isAppend && e.buttons & 1 && ctx.isSelecting === undefined && !ctx.rowSelection) {
 				ctx.isSelecting = offset;
 				if (e.ctrlKey || e.metaKey) {
 					ctx.addSelectionRange(Range.single(offset));
@@ -535,7 +675,9 @@ const DataCell: React.FC<{
 	const isFocused = useIsFocused(focusedElement);
 	useEffect(() => {
 		if (isFocused) {
-			if (document.hasFocus()) {
+			// Focus may have moved to another byte before this effect ran. Focusing
+			// this cell then would make it the focused byte again through onFocus.
+			if (document.hasFocus() && ctx.focusedElement?.key === focusedElement.key) {
 				elRef.current?.focus();
 			}
 		} else {
@@ -553,6 +695,11 @@ const DataCell: React.FC<{
 			}
 
 			if (e.key === "Delete") {
+				if (ctx.isReadonly) {
+					setReadonlyWarning(elRef.current);
+					return;
+				}
+
 				// this is a bit of a hack, but this is kind of tricky: we got a delete
 				// for a range, and the edit must be undoable, but we aren't ensured to
 				// have the data paged in for the range. So make a separate request
@@ -647,6 +794,11 @@ const DataCell: React.FC<{
 
 	const onBlur = useCallback(() => {
 		queueMicrotask(() => {
+			// Keep the focused byte if the whole webview lost focus, for example when
+			// switching to another app, so keyboard navigation resumes from it (#575)
+			if (!document.hasFocus()) {
+				return;
+			}
 			if (ctx.focusedElement?.key === focusedElement.key) {
 				ctx.focusedElement = undefined;
 			}
@@ -705,8 +857,8 @@ const DataRowContents: React.FC<{
 	}
 
 	const { bytes, chars } = useMemo(() => {
-		const bytes: React.ReactChild[] = [];
-		const chars: React.ReactChild[] = [];
+		const bytes: React.ReactElement[] = [];
+		const chars: React.ReactElement[] = [];
 		const searcher = binarySearch<HexDecorator>(d => d.range.end);
 		let j = searcher(offset, decorators);
 		for (let i = 0; i < width; i++) {
@@ -730,15 +882,19 @@ const DataRowContents: React.FC<{
 							+
 						</DataCell>,
 					);
-					chars.push(
-						<DataCell key={i} offset={boffset} isChar={true} isAppend={true} value={value}>
-							+
-						</DataCell>,
-					);
+					if (showDecodedText) {
+						chars.push(
+							<DataCell key={i} offset={boffset} isChar={true} isAppend={true} value={value}>
+								+
+							</DataCell>,
+						);
+					}
 					isRowWithInsertDataCell = false;
 				} else {
 					bytes.push(<EmptyDataCell key={i} />);
-					chars.push(<EmptyDataCell key={i} />);
+					if (showDecodedText) {
+						chars.push(<EmptyDataCell key={i} />);
+					}
 				}
 				continue;
 			}
@@ -777,7 +933,7 @@ const DataRowContents: React.FC<{
 		}
 
 		return { bytes, chars };
-	}, [memoValue, showDecodedText, isRowWithInsertDataCell]);
+	}, [memoValue, offset, width, decorators, showDecodedText, isRowWithInsertDataCell]);
 
 	return (
 		<>

@@ -1,5 +1,9 @@
+/*---------------------------------------------------------
+ * Copyright (C) Microsoft Corporation. All rights reserved.
+ *--------------------------------------------------------*/
+
 import { expect } from "chai";
-import { LiteralSearch, Wildcard } from "../literalSearch";
+import { caseInsensitiveEquivalency, LiteralSearch, Wildcard } from "../literalSearch";
 
 describe("literal search", () => {
 	const haystack = new TextEncoder().encode(
@@ -70,5 +74,57 @@ describe("literal search", () => {
 			expect(matches).to.deep.equal(testMatches);
 			matches = [];
 		}
+	});
+
+	it("does not report overlapping matches", () => {
+		const searcher = new LiteralSearch([new TextEncoder().encode("aa")], addMatch);
+		searcher.push(new TextEncoder().encode("aaaaa"));
+		expect(matches).to.deep.equal([
+			{ index: 0, bytes: "aa" },
+			{ index: 2, bytes: "aa" },
+		]);
+	});
+
+	it("folds ASCII case with the case-insensitive table, reporting the original bytes", () => {
+		const searcher = new LiteralSearch(
+			[new TextEncoder().encode("LaBoRuM")],
+			addMatch,
+			caseInsensitiveEquivalency,
+		);
+		searcher.push(haystack);
+		expect(matches).to.deep.equal([{ index: 109, bytes: "Laborum" }, ...testMatches]);
+	});
+
+	it("does not fold digits or punctuation", () => {
+		const searcher = new LiteralSearch(
+			[new TextEncoder().encode("1.")],
+			addMatch,
+			caseInsensitiveEquivalency,
+		);
+		searcher.push(new TextEncoder().encode("1.1,1."));
+		expect(matches.map(m => m.index)).to.deep.equal([0, 4]);
+	});
+
+	it("matches needles made only of wildcards", () => {
+		const searcher = new LiteralSearch([Wildcard, Wildcard], addMatch);
+		searcher.push(new TextEncoder().encode("abcde"));
+		expect(matches).to.deep.equal([
+			{ index: 0, bytes: "ab" },
+			{ index: 2, bytes: "cd" },
+		]);
+	});
+
+	it("matches arbitrary bytes", () => {
+		const found: number[] = [];
+		const searcher = new LiteralSearch([new Uint8Array([0xff, 0x00])], i => found.push(i));
+		searcher.push(new Uint8Array([1, 0xff, 0x00, 0xfe, 0x00, 0xff]));
+		searcher.push(new Uint8Array([0x00]));
+		expect(found).to.deep.equal([1, 5]);
+	});
+
+	it("does not match needles longer than the input", () => {
+		const searcher = new LiteralSearch([new TextEncoder().encode("laborum!")], addMatch);
+		searcher.push(new TextEncoder().encode("laborum"));
+		expect(matches).to.deep.equal([]);
 	});
 });

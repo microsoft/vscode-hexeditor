@@ -3,9 +3,10 @@
 
 import * as vscode from "vscode";
 import { InspectorLocation } from "../shared/protocol";
+import { IDataInspectorStrings } from "../shared/strings";
 import { Disposable } from "./dispose";
 import { HexEditorRegistry } from "./hexEditorRegistry";
-import { randomString } from "./util";
+import { randomString, toInlineScriptJson } from "./util";
 
 export class DataInspectorView extends Disposable implements vscode.WebviewViewProvider {
 	public static readonly viewType = "hexEditor.dataInspectorView";
@@ -38,7 +39,7 @@ export class DataInspectorView extends Disposable implements vscode.WebviewViewP
 		this._view = webviewView;
 		webviewView.webview.options = {
 			enableScripts: true,
-			localResourceRoots: [this._extensionURI],
+			localResourceRoots: [vscode.Uri.joinPath(this._extensionURI, "dist")],
 		};
 		webviewView.webview.html = this._getWebviewHTML(webviewView.webview);
 
@@ -109,6 +110,9 @@ export class DataInspectorView extends Disposable implements vscode.WebviewViewP
 			.getConfiguration()
 			.get("hexeditor.defaultEndianness") as string;
 		const nonce = randomString();
+		const strings: IDataInspectorStrings = {
+			endOfFile: vscode.l10n.t("End of File"),
+		};
 		return `<!DOCTYPE html>
             <html lang="en">
             <head>
@@ -120,6 +124,7 @@ export class DataInspectorView extends Disposable implements vscode.WebviewViewP
               <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${webview.cspSource}; script-src 'nonce-${nonce}';">
               <meta name="viewport" content="width=device-width, initial-scale=1.0">
               <link href="${styleURI}" rel="stylesheet">
+              <script nonce="${nonce}">globalThis.LOC_STRINGS=${toInlineScriptJson(strings)}</script>
 
               <title>Data Inspector</title>
             </head>
@@ -128,7 +133,7 @@ export class DataInspectorView extends Disposable implements vscode.WebviewViewP
                 <div class="grid-container">
 									<!-- Input elements filled in by dataInspector.ts -->
                   <div class="grid-item endian-select">
-                    <label for="endianness">Endianness</label>
+                    <label for="endianness">${vscode.l10n.t("Endianness")}</label>
                   </div>
                   <div class="grid-item endian-select">
                     <select id="endianness">

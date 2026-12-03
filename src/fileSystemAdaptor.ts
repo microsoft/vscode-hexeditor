@@ -43,7 +43,11 @@ export const accessFile = async (
 
 			if (fileStats.isFile()) {
 				// Diff is readonly since the diff is only computed at the beginning once
-				return new NativeFileAccessor(uri, uri.scheme === "hexdiff" ? true : isReadonly, fs);
+				return new NativeFileAccessor(
+					uri,
+					uri.scheme === "hexdiff" || isReadonly || !(await canOpenForWriting(fs, uri.fsPath)),
+					fs,
+				);
 			}
 		} catch {
 			// probably not node.js, or file does not exist
@@ -51,6 +55,22 @@ export const accessFile = async (
 	}
 
 	return new SimpleFileAccessor(uri);
+};
+
+/**
+ * Permission bits don't account for ACLs, network shares, read-only mounts,
+ * or file flags, so check that the file can actually be opened for writing
+ * rather than failing to open it at all later (#440).
+ */
+const canOpenForWriting = async (_fs: typeof fs, path: string): Promise<boolean> => {
+	try {
+		const handle = await _fs.promises.open(path, _fs.constants.O_RDWR);
+		await handle.close();
+		return true;
+	} catch (e) {
+		const code = (e as NodeJS.ErrnoException).code;
+		return code !== "EACCES" && code !== "EPERM" && code !== "EROFS";
+	}
 };
 
 class FileHandleContainer {
@@ -92,6 +112,9 @@ class FileHandleContainer {
 
 	public dispose() {
 		this.disposed = true;
+		this.handle?.close().catch(() => {
+			// ignored, the handle is no longer used
+		});
 		this.handle = undefined;
 		if (this.disposeTimeout) {
 			clearTimeout(this.disposeTimeout);
@@ -146,8 +169,25 @@ class FileHandleContainer {
 	}
 }
 
-const retryOnENOENT = retry(
-	handleWhen(e => (e as any).code === "ENOENT"),
+/**
+ * Whether a failed rename is worth retrying. The file might take a moment to
+ * show up on disk after operations flush, and on Windows antivirus scanners
+ * and indexers can briefly hold the target open, failing the rename with
+ * EPERM, EACCES or EBUSY until they let go.
+ */
+export const isTransientRenameError = (
+	error: unknown,
+	platform: string = process.platform,
+): boolean => {
+	const code = (error as NodeJS.ErrnoException | undefined)?.code;
+	return (
+		code === "ENOENT" ||
+		(platform === "win32" && (code === "EPERM" || code === "EACCES" || code === "EBUSY"))
+	);
+};
+
+const retryRename = retry(
+	handleWhen(e => isTransientRenameError(e)),
 	{
 		maxAttempts: 50,
 		backoff: new ConstantBackoff(50),
@@ -194,12 +234,16 @@ class NativeFileAccessor implements FileAccessor {
 	}
 
 	writeBulk(ops: readonly FileWriteOp[]): Promise<void> {
+		// Edits may overlap (e.g. the same byte replaced twice), and concurrent
+		// positional writes on one handle have no ordering guarantee, so write in order.
 		return this.handle.borrow<void>(async fd => {
-			return Promise.all(
-				ops.map(({ data, offset }) => {
-					return fd.write(data, 0, data.byteLength, offset);
-				}),
-			);
+			for (const { data, offset } of ops) {
+				await fd.write(data, 0, data.byteLength, offset);
+			}
+			// Windows only finalizes the modification time once the written handle
+			// closes, so close it now for the file to be in its saved state when the
+			// save completes. The handle is reopened on the next access.
+			await this.handle.close();
 		});
 	}
 
@@ -213,47 +257,52 @@ class NativeFileAccessor implements FileAccessor {
 		// - prevents any torn state if we crash/exit while writing
 		// Renames are very fast and atomic on the same drive, so this should have
 		// minimal impact on performance.
+		const fsp = this.fs.promises;
 
-		const tmpName = `${this.handle.path}.tmp`;
-		const tmp = await this.fs.promises.open(
+		// Replace the file a symlink points to rather than the link itself.
+		const targetPath = await fsp.realpath(this.handle.path).catch(() => this.handle.path);
+		// Unique name + O_EXCL so we never truncate or move a user's own file.
+		const tmpName = `${targetPath}.${Math.random().toString(36).slice(2, 10)}.tmp`;
+		const original = await fsp.stat(targetPath).catch(() => undefined);
+		// Only the owner can read the copy until it gets the original's mode, so
+		// saving a private file never exposes its contents, even briefly.
+		const tmp = await fsp.open(
 			tmpName,
-			this.fs.constants.O_WRONLY | this.fs.constants.O_CREAT | this.fs.constants.O_TRUNC,
+			this.fs.constants.O_WRONLY | this.fs.constants.O_CREAT | this.fs.constants.O_EXCL,
+			original ? 0o600 : 0o666,
 		);
+
+		let renamed = false;
 		try {
-			let offset = 0;
-			for await (const chunk of stream) {
-				if (cancellation?.isCancellationRequested) {
-					return;
+			try {
+				let offset = 0;
+				for await (const chunk of stream) {
+					if (cancellation?.isCancellationRequested) {
+						return;
+					}
+
+					await tmp.write(chunk, 0, chunk.byteLength, offset);
+					offset += chunk.byteLength;
 				}
 
-				await tmp.write(chunk, 0, chunk.byteLength, offset);
-				offset += chunk.byteLength;
+				// Keep the original permissions, e.g. the executable bit.
+				if (original) {
+					await tmp.chmod(original.mode);
+				}
+			} finally {
+				await tmp.close();
 			}
+
+			await this.handle.borrow(async () => {
+				await this.handle.close();
+				await retryRename.execute(() => fsp.rename(tmpName, targetPath));
+			});
+			renamed = true;
 		} finally {
-			await tmp.close();
+			if (!renamed) {
+				await fsp.rm(tmpName, { force: true }).catch(() => undefined);
+			}
 		}
-
-		await this.handle.borrow(async () => {
-			await this.handle.close();
-			// Retry the rename a few times since the file might take a moment to show up on disk after operations flush.
-			await retryOnENOENT.execute(() => this.fs.promises.rename(tmpName, this.handle.path));
-		});
-
-		return this.handle.borrow(async fd => {
-			if (cancellation?.isCancellationRequested) {
-				return;
-			}
-
-			let offset = 0;
-			for await (const chunk of stream) {
-				if (cancellation?.isCancellationRequested) {
-					return;
-				}
-
-				await fd.write(chunk, 0, chunk.byteLength, offset);
-				offset += chunk.byteLength;
-			}
-		});
 	}
 
 	public dispose() {
@@ -271,7 +320,7 @@ class SimpleFileAccessor implements FileAccessor {
 	constructor(uri: vscode.Uri) {
 		this.uri = uri.toString();
 		this.fsPath = uri.fsPath;
-		this.isReadonly = vscode.workspace.fs.isWritableFileSystem(this.uri) === false;
+		this.isReadonly = vscode.workspace.fs.isWritableFileSystem(uri.scheme) === false;
 	}
 
 	watch(onDidChange: () => void, onDidDelete: () => void): vscode.Disposable {
@@ -284,7 +333,7 @@ class SimpleFileAccessor implements FileAccessor {
 
 	async read(offset: number, data: Uint8Array): Promise<number> {
 		const contents = await this.getContents();
-		const cpy = Math.min(data.length, contents.length - offset);
+		const cpy = Math.max(0, Math.min(data.length, contents.length - offset));
 		data.set(contents.subarray(offset, cpy + offset));
 		return cpy;
 	}
@@ -300,7 +349,8 @@ class SimpleFileAccessor implements FileAccessor {
 				throw new vscode.CancellationError();
 			}
 
-			chunks.push(chunk);
+			// Copy the chunk, since streams may reuse their buffer between yields (#585)
+			chunks.push(chunk.slice());
 			length += chunk.length;
 		}
 
@@ -312,6 +362,7 @@ class SimpleFileAccessor implements FileAccessor {
 		}
 
 		await vscode.workspace.fs.writeFile(vscode.Uri.parse(this.uri), data);
+		this.contents = data;
 	}
 
 	async writeBulk(ops: readonly FileWriteOp[]): Promise<void> {
@@ -358,6 +409,8 @@ class UntitledFileAccessor extends SimpleFileAccessor {
  */
 class DebugFileAccessor implements FileAccessor {
 	public readonly supportsIncremetalAccess = true;
+	/** Debug memory has a fixed layout, it can only be overwritten. */
+	public readonly supportsLengthChanges = false;
 	public readonly uri: string;
 
 	/**
@@ -396,14 +449,13 @@ class DebugFileAccessor implements FileAccessor {
 	}
 
 	async writeBulk(ops: readonly FileWriteOp[]): Promise<void> {
-		await Promise.all(
-			ops.map(op =>
-				vscode.workspace.fs.writeFile(
-					this.referenceRange(op.offset, op.offset + op.data.length),
-					op.data,
-				),
-			),
-		);
+		// Sequential for the same reason as NativeFileAccessor.writeBulk.
+		for (const op of ops) {
+			await vscode.workspace.fs.writeFile(
+				this.referenceRange(op.offset, op.offset + op.data.length),
+				op.data,
+			);
+		}
 	}
 
 	private referenceRange(from: number, to: number) {
@@ -419,14 +471,25 @@ class DebugFileAccessor implements FileAccessor {
 	}
 }
 
+/** Escapes glob syntax in a file name so that a glob pattern matches it literally. */
+const escapeGlobFileName = (name: string) => name.replace(/[[\]{}*?]/g, "[$&]");
+
 const watchWorkspaceFile = (
 	uri: string,
 	onDidChange: () => void,
 	onDidDelete: () => void,
 ): vscode.Disposable => {
-	const base = uri.split("/");
-	const fileName = base.pop()!;
-	const pattern = new vscode.RelativePattern(vscode.Uri.parse(base.join("/")), fileName);
+	// Use the decoded path rather than splitting the encoded URI string, which
+	// would leave escapes like %20 and any query in the file name (#582)
+	const resource = vscode.Uri.parse(uri);
+	const slash = resource.path.lastIndexOf("/");
+	const base = resource.with({
+		path: resource.path.slice(0, slash) || "/",
+		query: "",
+		fragment: "",
+	});
+	const fileName = escapeGlobFileName(resource.path.slice(slash + 1));
+	const pattern = new vscode.RelativePattern(base, fileName);
 
 	const watcher = vscode.workspace.createFileSystemWatcher(pattern);
 	const l1 = watcher.onDidChange(onDidChange);

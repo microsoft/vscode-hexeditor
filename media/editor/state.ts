@@ -2,7 +2,8 @@
  * Copyright (C) Microsoft Corporation. All rights reserved.
  *--------------------------------------------------------*/
 
-import { atom, DefaultValue, selector, selectorFamily } from "recoil";
+import { atom, createStore, type Atom, type Getter, type SetStateAction } from "jotai";
+import { atomFamily } from "jotai-family";
 import { HexDecorator, HexDecoratorType } from "../../shared/decorators";
 import {
 	buildEditTimeline,
@@ -13,12 +14,15 @@ import {
 } from "../../shared/hexDocumentModel";
 import {
 	FromWebviewMessage,
+	IEditorSettings,
 	InspectorLocation,
 	MessageHandler,
 	MessageType,
 	ReadRangeResponseMessage,
 	ReadyResponseMessage,
+	SavedMessage,
 	SearchResultsWithProgress,
+	SetEditsMessage,
 	ToWebviewMessage,
 } from "../../shared/protocol";
 import { deserializeEdits, serializeEdits } from "../../shared/serialization";
@@ -79,149 +83,146 @@ export const messageHandler = new MessageHandler<FromWebviewMessage, ToWebviewMe
 
 window.addEventListener("message", ev => messageHandler.handleMessage(ev.data));
 
-const readyQuery = selector({
-	key: "ready",
-	get: () => messageHandler.sendRequest<ReadyResponseMessage>({ type: MessageType.ReadyRequest }),
-});
+/** Store holding all webview state. Host messages write to it directly. */
+export const store = createStore();
+
+const applyUpdate = <T>(update: SetStateAction<T>, prev: T): T =>
+	typeof update === "function" ? (update as (prev: T) => T)(prev) : update;
+
+/**
+ * An atom whose value is derived from `getDefault` until it is first written
+ * with a different value. Unlike jotai/utils' atomWithDefault, writing the
+ * current value is a no-op, so e.g. `setBounds(old => old)` doesn't stop
+ * scrollBounds from tracking its default.
+ */
+const atomWithDefault = <T>(getDefault: (get: Getter) => T) => {
+	const unset = Symbol("unset");
+	const overwritten = atom<T | typeof unset>(unset);
+	const anAtom = atom(
+		get => {
+			const value = get(overwritten);
+			return value === unset ? getDefault(get) : value;
+		},
+		(get, set, update: SetStateAction<T>) => {
+			const prev = get(anAtom);
+			const next = applyUpdate(update, prev);
+			if (!Object.is(next, prev)) {
+				set(overwritten, next);
+			}
+		},
+	);
+	return anAtom;
+};
+
+const readyAtom = atom<ReadyResponseMessage | undefined>(undefined);
+
+const getReady = (get: Getter): ReadyResponseMessage => {
+	const ready = get(readyAtom);
+	if (!ready) {
+		throw new Error("Editor state was read before initializeState() resolved");
+	}
+	return ready;
+};
+
+/**
+ * Requests the initial document state from the extension host and seeds the
+ * store. It must resolve before the first render, so that only page data is
+ * ever loaded asynchronously.
+ */
+export const initializeState = async (): Promise<void> => {
+	const ready = await messageHandler.sendRequest<ReadyResponseMessage>({
+		type: MessageType.ReadyRequest,
+	});
+	store.set(readyAtom, {
+		...ready,
+		initialOffset: vscode.getState()?.offset ?? ready.initialOffset,
+	});
+};
+
+/**
+ * Registers a handler for a host message that updates editor state. Messages
+ * that arrive before the ReadyResponse are dropped, since the ReadyResponse
+ * already reflects the host's current state.
+ */
+const onHostMessage = <T extends ToWebviewMessage["type"]>(
+	type: T,
+	handler: (msg: ToWebviewMessage & { type: T }) => void,
+) =>
+	registerHandler(type, msg => {
+		if (store.get(readyAtom)) {
+			handler(msg);
+		}
+	});
 
 /**
  * Selector for where the Data Inspector should be shown, if anywhere.
  * This is partially user configured, but may also change based off the
  * available editor width.
  */
-export const dataInspectorLocation = selector({
-	key: "dataInspectorSide",
-	get: ({ get }) => {
-		const settings = get(editorSettings);
-		const d = get(dimensions);
-		if (settings.inspectorType === InspectorLocation.Sidebar) {
-			return InspectorLocation.Sidebar;
-		}
+export const dataInspectorLocation = atom(get => {
+	const settings = get(editorSettings);
+	const d = get(dimensions);
+	if (settings.inspectorType === InspectorLocation.Sidebar) {
+		return InspectorLocation.Sidebar;
+	}
 
-		// rough approximation, if there's no enough horizontal width then use a hover instead
-		// rowPxHeight * columnWidth is the width of the 'bytes' display. Double it
-		// for the Decoded Text, if any, plus some sensible padding.
-		if (d.rowPxHeight * settings.columnWidth * (settings.showDecodedText ? 2 : 1) + 100 > d.width) {
-			return InspectorLocation.Hover;
-		}
+	// rough approximation, if there's no enough horizontal width then use a hover instead
+	// rowPxHeight * columnWidth is the width of the 'bytes' display. Double it
+	// for the Decoded Text, if any, plus some sensible padding.
+	if (d.rowPxHeight * settings.columnWidth * (settings.showDecodedText ? 2 : 1) + 100 > d.width) {
+		return InspectorLocation.Hover;
+	}
 
-		return settings.inspectorType;
-	},
+	return settings.inspectorType;
 });
 
-export const isReadonly = selector({
-	key: "isReadonly",
-	get: ({ get }) => get(readyQuery).isReadonly,
+export const isReadonly = atom(get => getReady(get).isReadonly);
+
+export const codeSettings = atom(get => getReady(get).codeSettings);
+
+export const decorators = atom(get => getReady(get).decorators);
+
+export const showReadonlyWarningForEl = atom<HTMLElement | null>(null);
+
+const diskFileSize = atomWithDefault<number | undefined>(get => getReady(get).fileSize);
+
+export const fileSize = atom(get => {
+	const initial = get(diskFileSize);
+	const sizeDelta = get(unsavedAndDecoratorEditTimeline).sizeDelta;
+	return initial === undefined ? initial : initial + sizeDelta;
 });
 
-export const codeSettings = selector({
-	key: "codeSettings",
-	get: ({ get }) => get(readyQuery).codeSettings,
-});
+const initialOffset = atom(get => getReady(get).initialOffset);
 
-export const decorators = selector({
-	key: "decorators",
-	get: ({ get }) => get(readyQuery).decorators,
-});
-
-export const showReadonlyWarningForEl = atom<HTMLElement | null>({
-	key: "showReadonlyWarningForEl",
-	default: null,
-});
-
-const diskFileSize = atom({
-	key: "diskFileSize",
-	default: selector({
-		key: "defaultDiskFileSize",
-		get: ({ get }) => get(readyQuery).fileSize,
-	}),
-	effects_UNSTABLE: [
-		fx => {
-			registerHandler(MessageType.SetEdits, msg => {
-				if (msg.replaceFileSize !== undefined) {
-					fx.setSelf(msg.replaceFileSize ?? undefined);
-				}
-			});
-			registerHandler(MessageType.Saved, () => {
-				const size = fx.getLoadable(diskFileSize).getValue();
-				if (size === undefined) {
-					return;
-				}
-				fx.setSelf(size + fx.getLoadable(unsavedEditTimeline).getValue().sizeDelta);
-			});
-		},
-	],
-});
-
-export const fileSize = selector({
-	key: "fileSize",
-	get: ({ get }) => {
-		const initial = get(diskFileSize);
-		const sizeDelta = get(unsavedAndDecoratorEditTimeline).sizeDelta;
-		return initial === undefined ? initial : initial + sizeDelta;
-	},
-});
-
-const initialOffset = selector<number>({
-	key: "initialOffset",
-	get: ({ get }) => vscode.getState()?.offset ?? get(readyQuery).initialOffset,
-});
+const editorSettingsBase = atomWithDefault(get => getReady(get).editorSettings);
 
 /** Editor settings which have changes persisted to user settings */
-export const editorSettings = atom({
-	key: "editorSettings",
-	default: selector({
-		key: "defaultEditorSettings",
-		get: ({ get }) => get(readyQuery).editorSettings,
-	}),
-	effects_UNSTABLE: [
-		fx =>
-			fx.onSet(value =>
-				messageHandler.sendEvent({
-					type: MessageType.UpdateEditorSettings,
-					editorSettings: value,
-				}),
-			),
-	],
-});
+export const editorSettings = atom(
+	get => get(editorSettingsBase),
+	(get, set, update: SetStateAction<IEditorSettings>) => {
+		const prev = get(editorSettingsBase);
+		const next = applyUpdate(update, prev);
+		if (next === prev) {
+			return;
+		}
 
-export const columnWidth = selector({
-	key: "columnWidth",
-	get: ({ get }) => get(editorSettings).columnWidth,
-});
+		set(editorSettingsBase, next);
+		messageHandler.sendEvent({ type: MessageType.UpdateEditorSettings, editorSettings: next });
+	},
+);
 
-export const copyType = selector({
-	key: "copyType",
-	get: ({ get }) => get(editorSettings).copyType,
-});
+export const columnWidth = atom(get => get(editorSettings).columnWidth);
 
-export const showDecodedText = selector({
-	key: "showDecodedText",
-	get: ({ get }) => get(editorSettings).showDecodedText,
-});
+export const copyType = atom(get => get(editorSettings).copyType);
+
+export const showDecodedText = atom(get => get(editorSettings).showDecodedText);
 
 // Atom used to invalidate data when a reload is requested.
-const reloadGeneration = atom({
-	key: "reloadGeneration",
-	default: 0,
-	effects_UNSTABLE: [
-		fx => {
-			registerHandler(MessageType.ReloadFromDisk, () => {
-				fx.setSelf(Date.now());
-			});
-		},
-	],
-});
+const reloadGeneration = atom(0);
 
-export const isLargeFile = selector({
-	key: "isLargeFile",
-	get: ({ get }) => get(readyQuery).isLargeFile,
-});
+export const isLargeFile = atom(get => getReady(get).isLargeFile);
 
-export const bypassLargeFilePrompt = atom({
-	key: "bypassLargeFilePrompt",
-	default: false,
-});
+export const bypassLargeFilePrompt = atom(false);
 
 export interface IDimensions {
 	width: number;
@@ -230,10 +231,7 @@ export interface IDimensions {
 }
 
 /** Information about the window and layout size */
-export const dimensions = atom<IDimensions>({
-	key: "dimensions",
-	default: { width: 0, height: 0, rowPxHeight: 24 },
-});
+export const dimensions = atom<IDimensions>({ width: 0, height: 0, rowPxHeight: 24 });
 
 /** Gets the number of bytes visible in the window. */
 export const getDisplayedBytes = (d: IDimensions, columnWidth: number): number =>
@@ -251,288 +249,274 @@ export const isByteVisible = (
 export const startOfRowContainingByte = (byte: number, columnWidth: number): number =>
 	Math.floor(byte / columnWidth) * columnWidth;
 
-/** Currently displayed byte offset */
-export const offset = atom({
-	key: "offset",
-	default: initialOffset,
+const offsetBase = atomWithDefault(get => get(initialOffset));
 
-	effects_UNSTABLE: [
-		fx => {
-			let stashedOffset: number | undefined;
+/** Currently displayed byte offset. Writes from the UI are persisted. */
+export const offset = atom(
+	get => get(offsetBase),
+	(get, set, update: SetStateAction<number>) => {
+		const prev = get(offsetBase);
+		const next = applyUpdate(update, prev);
+		if (next === prev) {
+			return;
+		}
 
-			fx.onSet(offset => {
-				vscode.setState({ ...vscode.getState(), offset });
-			});
+		set(offsetBase, next);
+		setWebviewState("offset", next);
+	},
+);
 
-			registerHandler(MessageType.StashDisplayedOffset, () => {
-				stashedOffset = fx.getLoadable(fx.node).getValue();
-			});
+let stashedOffset: number | undefined;
 
-			registerHandler(MessageType.PopDisplayedOffset, () => {
-				if (stashedOffset !== undefined) {
-					fx.setSelf(stashedOffset);
-					stashedOffset = undefined;
-				}
-			});
+onHostMessage(MessageType.StashDisplayedOffset, () => {
+	stashedOffset = store.get(offsetBase);
+});
 
-			registerHandler(MessageType.GoToOffset, msg => {
-				const s = fx.getLoadable(columnWidth).getValue();
-				vscode.setState({ ...vscode.getState(), offset: msg.offset });
-				fx.setSelf(startOfRowContainingByte(msg.offset, s));
-			});
-		},
-	],
+onHostMessage(MessageType.PopDisplayedOffset, () => {
+	if (stashedOffset !== undefined) {
+		store.set(offsetBase, stashedOffset);
+		stashedOffset = undefined;
+	}
+});
+
+onHostMessage(MessageType.GoToOffset, msg => {
+	setWebviewState("offset", msg.offset);
+	store.set(offsetBase, startOfRowContainingByte(msg.offset, store.get(columnWidth)));
 });
 
 /** Current edit mode */
-export const editMode = atom({
-	key: "editMode",
-	default: selector({
-		key: "initialEditMode",
-		get: ({ get }) => get(readyQuery).editMode,
-	}),
-	effects_UNSTABLE: [
-		fx => {
-			registerHandler(MessageType.SetEditMode, msg => {
-				fx.setSelf(msg.mode);
-			});
-		},
-	],
-});
+export const editMode = atomWithDefault(get => getReady(get).editMode);
+
+onHostMessage(MessageType.SetEditMode, msg => store.set(editMode, msg.mode));
 
 /** Size of data pages, in bytes */
-export const dataPageSize = selector({
-	key: "dataPageSize",
-	get: ({ get }) => {
-		const colWidth = get(columnWidth);
-		const pageSize = get(readyQuery).pageSize;
-		// Make sure the page size is a multiple of column width, since rendering
-		// happens in page chunks.
-		return Math.round(pageSize / colWidth) * colWidth;
-	},
+export const dataPageSize = atom(get => {
+	const colWidth = get(columnWidth);
+	const pageSize = getReady(get).pageSize;
+	// Make sure the page size is a multiple of column width, since rendering
+	// happens in page chunks.
+	return Math.round(pageSize / colWidth) * colWidth;
 });
 
 /**
  * First and last byte that can be currently scrolled to. May expand with
- * infinite scrolling.
+ * infinite scrolling. Until it's first written, it tracks the initial bounds
+ * for the current dimensions.
  */
-export const scrollBounds = atom<Range>({
-	key: "scrollBounds",
-	default: selector({
-		key: "initialScrollBounds",
-		get: ({ get }) => {
-			const windowSize = getDisplayedBytes(get(dimensions), get(columnWidth));
-			const offset = get(initialOffset);
-			const scrollEnd = get(fileSize) ?? offset + windowSize * 2;
+export const scrollBounds = atomWithDefault<Range>(get => {
+	const windowSize = getDisplayedBytes(get(dimensions), get(columnWidth));
+	const offset = get(initialOffset);
+	const scrollEnd = get(fileSize) ?? offset + windowSize * 2;
 
-			return new Range(clamp(0, offset - windowSize, scrollEnd - windowSize), scrollEnd);
-		},
-	}),
+	return new Range(clamp(0, offset - windowSize, scrollEnd - windowSize), scrollEnd);
 });
 
-const initialEdits = selector({
-	key: "initialEdits",
-	get: ({ get }) => deserializeEdits(get(readyQuery).edits),
-});
+const editsBase = atomWithDefault<readonly HexDocumentEdit[]>(get =>
+	deserializeEdits(getReady(get).edits),
+);
+
 /**
- * List of edits made locally and not synced with the extension host.
+ * List of edits made locally and not synced with the extension host. Edits
+ * appended through this atom are sent to the host; edits the host sends are
+ * written to the base atom so they are not echoed back.
  */
-export const edits = atom<readonly HexDocumentEdit[]>({
-	key: "edits",
-	default: initialEdits,
+export const edits = atom(
+	get => get(editsBase),
+	(get, set, update: SetStateAction<readonly HexDocumentEdit[]>) => {
+		const prev = get(editsBase);
+		const next = applyUpdate(update, prev);
+		if (next === prev) {
+			return;
+		}
 
-	effects_UNSTABLE: [
-		fx => {
-			fx.onSet((newEdits, oldEditsOrDefault) => {
-				const oldEdits =
-					oldEditsOrDefault instanceof DefaultValue
-						? fx.getLoadable(initialEdits).getValue()
-						: oldEditsOrDefault;
-
-				if (newEdits.length > oldEdits.length) {
-					messageHandler.sendEvent({
-						type: MessageType.MakeEdits,
-						edits: serializeEdits(newEdits.slice(oldEdits.length)),
-					});
-				}
+		set(editsBase, next);
+		if (next.length > prev.length) {
+			messageHandler.sendEvent({
+				type: MessageType.MakeEdits,
+				edits: serializeEdits(next.slice(prev.length)),
 			});
+		}
+	},
+);
 
-			registerHandler(MessageType.SetEdits, msg => {
-				const edits = deserializeEdits(msg.edits);
-				fx.setSelf(prev =>
-					msg.appendOnly ? [...(prev instanceof DefaultValue ? [] : prev), ...edits] : edits,
-				);
-			});
-		},
-	],
-});
+const unsavedEditIndexBase = atomWithDefault(get => getReady(get).unsavedEditIndex);
 
-export const unsavedEditIndex = atom({
-	key: "unsavedEditIndex",
-	default: selector({
-		key: "initialUnsavedEditIndex",
-		get: ({ get }) => get(readyQuery).unsavedEditIndex,
-	}),
-
-	effects_UNSTABLE: [
-		fx => {
-			registerHandler(MessageType.Saved, msg => {
-				fx.setSelf(msg.unsavedEditIndex);
-			});
-		},
-	],
-});
+export const unsavedEditIndex: Atom<number> = unsavedEditIndexBase;
 
 /**
  * Timeline of all edits of the document. Includes both saved
  * and unsaved edits.
  */
-export const allEditTimeline = selector({
-	key: "allEditTimeline",
-	get: ({ get }) => buildEditTimeline(get(edits)),
-});
+export const allEditTimeline = atom(get => buildEditTimeline(get(edits)));
 
-export const unsavedEditTimeline = selector({
-	key: "unsavedEditTimeline",
-	get: ({ get }) => {
-		return buildEditTimeline(get(edits).slice(get(unsavedEditIndex)));
-	},
-});
+export const unsavedEditTimeline = atom(get =>
+	buildEditTimeline(get(edits).slice(get(unsavedEditIndex))),
+);
 
-const emptyDecoratorEdits = selector({
-	key: "emptyDecoratorEdits",
-	get: ({ get }) => {
-		return get(decorators)
-			.filter(record => record.type === HexDecoratorType.Empty)
-			.map(value => {
-				return {
-					op: HexDocumentEditOp.EmptyInsert,
-					offset: value.range.start,
-					length: value.range.end - value.range.start,
-				} as HexDocumentEmptyInsertEdit;
-			});
-	},
-});
+const emptyDecoratorEdits = atom(get =>
+	get(decorators)
+		.filter(record => record.type === HexDecoratorType.Empty)
+		.map((value): HexDocumentEmptyInsertEdit => ({
+			op: HexDocumentEditOp.EmptyInsert,
+			offset: value.range.start,
+			length: value.range.end - value.range.start,
+		})),
+);
 
 /**
  * Creates the edit timeline for the unsaved edits and empty decorators.
  */
-export const unsavedAndDecoratorEditTimeline = selector({
-	key: "unsavedAndDecoratorEditTimeline",
-	get: ({ get }) => {
-		return buildEditTimeline([
-			...get(edits).slice(get(unsavedEditIndex)),
-			...get(emptyDecoratorEdits),
-		]);
-	},
+export const unsavedAndDecoratorEditTimeline = atom(get =>
+	buildEditTimeline([...get(edits).slice(get(unsavedEditIndex)), ...get(emptyDecoratorEdits)]),
+);
+
+// Host-originated updates write the base atoms directly so they are not
+// echoed back to the host. Multi-atom updates go through write-only atoms so
+// subscribers see a single consistent change.
+const applyHostEdits = atom(null, (_get, set, msg: SetEditsMessage) => {
+	if (msg.replaceFileSize !== undefined) {
+		set(diskFileSize, msg.replaceFileSize ?? undefined);
+	}
+	const edits = deserializeEdits(msg.edits);
+	set(editsBase, prev => (msg.appendOnly ? [...prev, ...edits] : edits));
 });
 
-export const editedDataPages = selectorFamily({
-	key: "editedDataPages",
-	get:
-		(pageNumber: number) =>
-		async ({ get }) => {
-			const pageSize = get(dataPageSize);
-			const { ranges } = get(unsavedAndDecoratorEditTimeline);
-			const target = new Uint8Array(pageSize);
-			const it = readUsingRanges(
-				{
-					read: (offset, target) => {
-						const pageNo = Math.floor(offset / pageSize);
-						const page = get(rawDataPages(pageNo));
-						const start = offset - pageNo * pageSize;
-						const len = Math.min(page.byteLength - start, target.byteLength);
-						target.set(page.subarray(start, start + len), 0);
-						return Promise.resolve(len);
-					},
+const applySaved = atom(null, (get, set, msg: SavedMessage) => {
+	// The saved edits leave the unsaved timeline once the index moves, so their
+	// size delta has to be folded into the disk size first.
+	const size = get(diskFileSize);
+	if (size !== undefined) {
+		set(diskFileSize, size + get(unsavedEditTimeline).sizeDelta);
+	}
+	set(unsavedEditIndexBase, msg.unsavedEditIndex);
+});
+
+const applyReload = atom(null, (_get, set) => {
+	set(reloadGeneration, n => n + 1);
+	// Reverting discards every edit on the host, so nothing is "saved" anymore.
+	// Keeping the old index would hide the next edits from the unsaved timeline.
+	set(unsavedEditIndexBase, 0);
+	set(searchResults, prev => ({ ...prev, outdated: true }));
+});
+
+onHostMessage(MessageType.SetEdits, msg => store.set(applyHostEdits, msg));
+onHostMessage(MessageType.Saved, msg => store.set(applySaved, msg));
+onHostMessage(MessageType.ReloadFromDisk, () => store.set(applyReload));
+
+/**
+ * Minimum number of pages each page family retains. Pages are evicted so that
+ * scrolling through a large file doesn't keep every visited (128 KiB) page in
+ * memory.
+ */
+const minCachedPages = 32;
+
+/**
+ * Pages retained per family: at least a few screens' worth, so that pages
+ * which are on screen (e.g. with many bytes per row and small debug-memory
+ * pages) are never evicted while still mounted.
+ */
+const getMaxCachedPages = () => {
+	const screenBytes = getDisplayedBytes(store.get(dimensions), store.get(columnWidth));
+	return Math.max(minCachedPages, 4 * (Math.ceil(screenBytes / store.get(dataPageSize)) + 1));
+};
+
+/**
+ * An atomFamily keyed by page number that only retains the most recently
+ * requested pages. Evicted atoms are dropped from the family so the store can
+ * garbage-collect their state once nothing reads them.
+ */
+const pageFamily = <T extends Atom<unknown>>(create: (pageNumber: number) => T) => {
+	const family = atomFamily(create);
+	const recent = new Set<number>();
+	const getPage = (pageNumber: number): T => {
+		recent.delete(pageNumber);
+		recent.add(pageNumber);
+		const max = getMaxCachedPages();
+		while (recent.size > max) {
+			const oldest = recent.values().next().value as number;
+			recent.delete(oldest);
+			family.remove(oldest);
+		}
+		return family(pageNumber);
+	};
+	return getPage;
+};
+
+const rawDataPages = pageFamily(pageNumber =>
+	atom(async get => {
+		get(reloadGeneration); // used to trigger invalidation
+		get(unsavedEditIndex); // used to trigger invalidation when the user saves
+		const pageSize = get(dataPageSize);
+		const response = await messageHandler.sendRequest<ReadRangeResponseMessage>({
+			type: MessageType.ReadRangeRequest,
+			offset: pageSize * pageNumber,
+			bytes: pageSize,
+		});
+
+		return new Uint8Array(response.data);
+	}),
+);
+
+export const editedDataPages = pageFamily(pageNumber =>
+	atom(async get => {
+		const pageSize = get(dataPageSize);
+		const { ranges } = get(unsavedAndDecoratorEditTimeline);
+		const target = new Uint8Array(pageSize);
+		const it = readUsingRanges(
+			{
+				read: async (offset, target) => {
+					const pageNo = Math.floor(offset / pageSize);
+					const page = await get(rawDataPages(pageNo));
+					const start = offset - pageNo * pageSize;
+					const len = Math.min(page.byteLength - start, target.byteLength);
+					target.set(page.subarray(start, start + len), 0);
+					return len;
 				},
-				ranges,
-				pageSize * pageNumber,
-				pageSize,
-			);
+			},
+			ranges,
+			pageSize * pageNumber,
+			pageSize,
+		);
 
-			let soFar = 0;
-			for await (const chunk of it) {
-				const read = Math.min(chunk.length, target.length - soFar);
-				target.set(chunk.subarray(0, read), soFar);
-				soFar += read;
-				if (soFar === pageSize) {
-					return target;
-				}
+		let soFar = 0;
+		for await (const chunk of it) {
+			const read = Math.min(chunk.length, target.length - soFar);
+			target.set(chunk.subarray(0, read), soFar);
+			soFar += read;
+			if (soFar === pageSize) {
+				return target;
 			}
+		}
 
-			return target.subarray(0, soFar);
-		},
-	cachePolicy_UNSTABLE: {
-		eviction: "lru",
-		maxSize: 1024,
-	},
-});
+		return target.subarray(0, soFar);
+	}),
+);
 
 /** Returns the decorators in a page */
-export const decoratorsPage = selectorFamily({
-	key: "decoratorsPage",
-	get:
-		(pageNumber: number) =>
-		async ({ get }) => {
-			const allDecorators = get(decorators);
-			if (allDecorators.length === 0) {
-				return [];
-			}
-			const pageSize = get(dataPageSize);
-			const searcherByEnd = binarySearch<HexDecorator>(decorator => decorator.range.end);
-			const startIndex = searcherByEnd(pageSize * pageNumber, allDecorators);
-			const searcherByStart = binarySearch<HexDecorator>(d => d.range.start);
-			const endIndex = searcherByStart(pageSize * pageNumber + pageSize + 1, allDecorators);
-			return allDecorators.slice(startIndex, endIndex);
-		},
-});
-
-const rawDataPages = selectorFamily({
-	key: "rawDataPages",
-	get:
-		(pageNumber: number) =>
-		async ({ get }) => {
-			get(reloadGeneration); // used to trigger invalidation
-			get(unsavedEditIndex); // used to trigger invalidation when the user saves
-			const pageSize = get(dataPageSize);
-			const response = await messageHandler.sendRequest<ReadRangeResponseMessage>({
-				type: MessageType.ReadRangeRequest,
-				offset: pageSize * pageNumber,
-				bytes: pageSize,
-			});
-
-			return new Uint8Array(response.data);
-		},
-	cachePolicy_UNSTABLE: {
-		eviction: "lru",
-		maxSize: 1024,
-	},
-});
+export const decoratorsPage = pageFamily(pageNumber =>
+	atom(get => {
+		const allDecorators = get(decorators);
+		if (allDecorators.length === 0) {
+			return [];
+		}
+		const pageSize = get(dataPageSize);
+		const searcherByEnd = binarySearch<HexDecorator>(decorator => decorator.range.end);
+		const startIndex = searcherByEnd(pageSize * pageNumber, allDecorators);
+		const searcherByStart = binarySearch<HexDecorator>(d => d.range.start);
+		const endIndex = searcherByStart(pageSize * pageNumber + pageSize + 1, allDecorators);
+		return allDecorators.slice(startIndex, endIndex);
+	}),
+);
 
 export const searchResults = atom<SearchResultsWithProgress>({
-	key: "searchResults",
-	default: {
-		results: [],
-		progress: 1,
-	},
-	effects_UNSTABLE: [
-		fx => {
-			registerHandler(MessageType.SearchProgress, msg => {
-				fx.setSelf(prev =>
-					prev instanceof DefaultValue
-						? msg.data
-						: {
-								progress: msg.data.progress,
-								capped: msg.data.capped,
-								results: prev.results.concat(msg.data.results),
-							},
-				);
-			});
+	results: [],
+	progress: 1,
+});
 
-			registerHandler(MessageType.ReloadFromDisk, () => {
-				fx.setSelf(prev => (prev instanceof DefaultValue ? prev : { ...prev, outdated: true }));
-			});
-		},
-	],
+onHostMessage(MessageType.SearchProgress, msg => {
+	store.set(searchResults, prev => ({
+		progress: msg.data.progress,
+		capped: msg.data.capped,
+		results: prev.results.concat(msg.data.results),
+	}));
 });

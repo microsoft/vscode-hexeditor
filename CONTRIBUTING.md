@@ -29,7 +29,7 @@ In order to download necessary tools, clone the repository, and install dependen
 You'll need the following tools:
 
 - [Git](https://git-scm.com)
-- [Node.JS](https://nodejs.org/en/), **x64**, version `>= 12.x`
+- [Node.JS](https://nodejs.org/en/), **x64**, version `24.x`
 
 ```
 cd vscode-hexeditor
@@ -43,6 +43,13 @@ After cloning the extension and running `npm install` execute `npm run watch` to
 ### Linting
 We use [eslint](https://eslint.org/) for linting our sources. You can run eslint across the sources by calling `npm run lint` from a terminal or command prompt.
 To lint the source as you make changes you can install the [eslint extension](https://marketplace.visualstudio.com/items?itemName=dbaeumer.vscode-eslint).
+
+### Testing
+Tests live in `src/test` and run inside a VS Code instance downloaded by `@vscode/test-electron`. Every `*.test.ts` file under `src/test` is picked up automatically.
+
+- `npm test` builds the extension and the tests, then runs all tests. Pass `-- --grep <pattern>` to run a subset, for example `npm test -- --grep HexDocumentModel`.
+- `npm run test:coverage` does the same with an unminified, source-mapped build and writes a coverage report to `coverage/` (open `coverage/index.html`).
+- To debug tests, use the "Extension Tests" launch configuration.
 
 ## Work Branches
 Even if you have push rights on the Microsoft/vscode-hexeditor repository, you should create a personal fork and create feature branches there when you need them. This keeps the main repository clean and your personal workflow cruft out of sight.
