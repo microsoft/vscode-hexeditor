@@ -5,13 +5,30 @@
 import { expect } from "chai";
 import { DecodedKind, decodeCells } from "../../media/editor/decodedText";
 
-/** Decodes bytes into a list of cells, as `text` for characters and `[text]` for symbols. */
-const decode = (encoding: string, bytes: number[], { renderControlCharacters = false } = {}) => {
-	const cells = decodeCells(encoding, renderControlCharacters, Uint8Array.from(bytes));
+/** Decodes bytes into a list of cells, as `text` for characters, `[text]` for symbols, and `-` for continuation bytes. */
+const decode = (
+	encoding: string,
+	bytes: number[] | Uint8Array,
+	{ renderControlCharacters = false, start = 0, end = bytes.length, offset = 0 } = {},
+) => {
+	const cells = decodeCells(
+		encoding,
+		renderControlCharacters,
+		Uint8Array.from(bytes),
+		start,
+		end,
+		offset,
+	);
 	return Array.from(cells.kinds, (kind, i) =>
-		kind === DecodedKind.Symbol ? `[${cells.text[i]}]` : cells.text[i],
+		kind === DecodedKind.Continuation
+			? "-"
+			: kind === DecodedKind.Symbol
+				? `[${cells.text[i]}]`
+				: cells.text[i],
 	);
 };
+
+const utf8 = (text: string) => Array.from(new TextEncoder().encode(text));
 
 describe("decoded text", () => {
 	it("shows printable ASCII, and dots for other bytes", () => {
@@ -65,5 +82,132 @@ describe("decoded text", () => {
 			"[␊]",
 			"[␤]",
 		]);
+	});
+
+	it("shows UTF-8 characters at their first byte", () => {
+		expect(decode("utf-8", utf8("aé€😀"))).to.deep.equal([
+			"a",
+			"é",
+			"-",
+			"€",
+			"-",
+			"-",
+			"😀",
+			"-",
+			"-",
+			"-",
+		]);
+		expect(decode("utf-8", utf8("Καλη"))).to.deep.equal(["Κ", "-", "α", "-", "λ", "-", "η", "-"]);
+		expect(decode("utf-8", utf8("日本"))).to.deep.equal(["日", "-", "-", "本", "-", "-"]);
+		// Combining marks are shown on a dotted circle.
+		expect(decode("utf-8", utf8("e\u0301"))).to.deep.equal(["e", "\u25cc\u0301", "-"]);
+	});
+
+	it("shows invalid UTF-8 like TextDecoder replaces it", () => {
+		// A lone continuation byte, an overlong encoding, a truncated sequence
+		// followed by ASCII, a surrogate, and bytes that never appear in UTF-8.
+		const bytes = [0x80, 0xc0, 0xaf, 0xe3, 0x81, 0x41, 0xed, 0xa0, 0x80, 0xf5, 0xff, 0xe3, 0x81];
+		const cells = decode("utf-8", bytes);
+		expect(cells).to.deep.equal([
+			"[\ufffd]",
+			"[\ufffd]",
+			"[\ufffd]",
+			"[\ufffd]",
+			"-",
+			"A",
+			"[\ufffd]",
+			"[\ufffd]",
+			"[\ufffd]",
+			"[\ufffd]",
+			"[\ufffd]",
+			"[\ufffd]",
+			"-",
+		]);
+		const replaced = new TextDecoder().decode(Uint8Array.from(bytes));
+		expect(cells.filter(c => c !== "-").join("")).to.equal(
+			Array.from(replaced, c => (c === "\ufffd" ? "[\ufffd]" : c)).join(""),
+		);
+	});
+
+	it("finds UTF-8 characters that cross the edges of a range", () => {
+		const bytes = utf8("ab€cd😀");
+		// The range starts in the middle of €, and ends in the middle of 😀.
+		expect(decode("utf-8", bytes, { start: 3, end: 8 })).to.deep.equal(["-", "-", "c", "d", "😀"]);
+		// Without the bytes after the range, 😀 is cut off.
+		expect(decode("utf-8", bytes.slice(0, 8), { start: 3 })).to.deep.equal([
+			"-",
+			"-",
+			"c",
+			"d",
+			"[\ufffd]",
+		]);
+	});
+
+	it("decodes UTF-16 code units at even offsets", () => {
+		const le = [0x48, 0x00, 0x3d, 0xd8, 0x00, 0xde, 0xe5, 0x65];
+		expect(decode("utf-16le", le)).to.deep.equal(["H", "-", "😀", "-", "-", "-", "日", "-"]);
+		const be = [0x00, 0x48, 0xd8, 0x3d, 0xde, 0x00];
+		expect(decode("utf-16be", be)).to.deep.equal(["H", "-", "😀", "-", "-", "-"]);
+		// A range that starts at an odd offset starts in the middle of a code unit.
+		expect(decode("utf-16le", le, { start: 1, end: 7 })).to.deep.equal([
+			"-",
+			"😀",
+			"-",
+			"-",
+			"-",
+			"日",
+		]);
+		// Lone surrogates and a trailing odd byte are invalid.
+		expect(decode("utf-16le", [0x00, 0xdc, 0x3d, 0xd8, 0x41, 0x00, 0x41])).to.deep.equal([
+			"[\ufffd]",
+			"-",
+			"[\ufffd]",
+			"-",
+			"A",
+			"-",
+			"[\ufffd]",
+		]);
+	});
+
+	it("decodes Japanese, Chinese and Korean encodings", () => {
+		// "日本" and a half-width katakana
+		expect(decode("shift_jis", [0x93, 0xfa, 0x96, 0x7b, 0x41, 0xb1])).to.deep.equal([
+			"日",
+			"-",
+			"本",
+			"-",
+			"A",
+			"ｱ",
+		]);
+		expect(decode("euc-jp", [0xc6, 0xfc, 0xcb, 0xdc, 0x8e, 0xb1])).to.deep.equal([
+			"日",
+			"-",
+			"本",
+			"-",
+			"ｱ",
+			"-",
+		]);
+		// GB18030 has characters of two and four bytes, and the last character is cut off.
+		expect(decode("gb18030", [0xd6, 0xd0, 0x94, 0x39, 0xfc, 0x36, 0xb1])).to.deep.equal([
+			"中",
+			"-",
+			"😀",
+			"-",
+			"-",
+			"-",
+			"[\ufffd]",
+		]);
+		// The 3-byte JIS X 0212 characters of EUC-JP
+		expect(decode("euc-jp", [0x8f, 0xab, 0xb1])).to.deep.equal(["é", "-", "-"]);
+		expect(decode("big5", [0xa4, 0xa4, 0x41])).to.deep.equal(["中", "-", "A"]);
+		expect(decode("euc-kr", [0xc7, 0xd1, 0x41])).to.deep.equal(["한", "-", "A"]);
+		// A second byte that can't follow the first one makes the first invalid.
+		expect(decode("shift_jis", [0x93, 0x20])).to.deep.equal(["[\ufffd]", " "]);
+	});
+
+	it("finds Shift_JIS characters that cross into a range after a byte that can't be part of one", () => {
+		// "A日本" where the range starts at the second byte of 日
+		const bytes = [0x41, 0x93, 0xfa, 0x96, 0x7b];
+		expect(decode("shift_jis", bytes, { start: 2 })).to.deep.equal(["-", "本", "-"]);
 	});
 });

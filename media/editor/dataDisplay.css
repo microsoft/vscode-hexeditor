@@ -356,3 +356,61 @@
 .data-cell-selected.byte-color {
 	color: var(--vscode-editor-selectionForeground, var(--byte-color));
 }
+
+/*
+ * Characters of several bytes are shown across the cells of their bytes, over
+ * a line that groups the cells.
+ */
+.decoded-span-start {
+	position: relative;
+}
+
+.decoded-span {
+	position: absolute;
+	top: 0;
+	bottom: 0;
+	left: 1px;
+	/* Above the backgrounds of the next cells, which still get the pointer. */
+	z-index: 1;
+	pointer-events: none;
+	box-sizing: border-box;
+	border-bottom: 1px solid color-mix(in srgb, currentColor 35%, transparent);
+	text-align: center;
+	white-space: nowrap;
+}
+
+.decoded-span-1 {
+	width: calc(100% - 2px);
+}
+
+.decoded-span-2 {
+	width: calc(200% - 2px);
+}
+
+.decoded-span-3 {
+	width: calc(300% - 2px);
+}
+
+.decoded-span-4 {
+	width: calc(400% - 2px);
+}
+
+/*
+ * High contrast themes give selected text its own color, which can match the
+ * background of a character's unselected cells. Outline characters with the
+ * background of their first cell, so they can be read across both.
+ */
+:global(body.vscode-high-contrast) .decoded-span,
+:global(body.vscode-high-contrast-light) .decoded-span {
+	--outline: var(--vscode-editor-background);
+	text-shadow:
+		-1px 0 var(--outline),
+		1px 0 var(--outline),
+		0 -1px var(--outline),
+		0 1px var(--outline);
+}
+
+:global(body.vscode-high-contrast) .data-cell-selected > .decoded-span,
+:global(body.vscode-high-contrast-light) .data-cell-selected > .decoded-span {
+	--outline: var(--vscode-editor-selectionBackground);
+}

@@ -30,7 +30,7 @@ import {
 	useIsUnsaved,
 } from "./dataDisplayContext";
 import { DataInspectorAside } from "./dataInspector";
-import { DecodedKind, decodeCells, IDecodedCells } from "./decodedText";
+import { DecodedKind, decodeCells, getDecodingContext, IDecodedCells } from "./decodedText";
 import { useGlobalHandler, useLastAsyncAtomValue, useSize } from "./hooks";
 import { getNavigationDelta } from "./keyboardNavigation";
 import { getRowSelectionRange } from "./rowSelection";
@@ -704,20 +704,52 @@ const LoadingDataRows: React.FC<IDataPageProps> = props => (
 	</>
 );
 
-/** Decodes the page's bytes for the decoded text, if it's shown. */
+const noBytes = new Uint8Array(0);
+
+/**
+ * Decodes the page's bytes for the decoded text. Characters can cross into the
+ * next or previous pages, so this also reads the end of the previous page and
+ * the start of the next one, if the encoding needs them. The page is shown
+ * while they load, and decoded again once they do.
+ */
 const useDecodedText = (
 	props: IDataPageProps,
 	data: Uint8Array | undefined,
 ): IDecodedCells | undefined => {
 	const encoding = useAtomValue(select.decodedTextEncoding);
 	const renderControlCharacters = useAtomValue(select.renderControlCharacters);
-	return useMemo(
-		() =>
-			data && props.showDecodedText
-				? decodeCells(encoding, renderControlCharacters, data)
-				: undefined,
-		[data, props.showDecodedText, encoding, renderControlCharacters],
+	const pageSize = useAtomValue(select.dataPageSize);
+	const { lookbehind, lookahead } = getDecodingContext(encoding);
+	const hasPrevious = props.showDecodedText && lookbehind > 0 && props.pageNo > 0;
+	const hasNext = props.showDecodedText && lookahead > 0 && data?.length === pageSize;
+	// Reading the page itself when its neighbors aren't needed avoids reading more pages.
+	const previous = useLastAsyncAtomValue(
+		select.editedDataPages(hasPrevious ? props.pageNo - 1 : props.pageNo),
 	);
+	const next = useLastAsyncAtomValue(
+		select.editedDataPages(hasNext ? props.pageNo + 1 : props.pageNo),
+	);
+
+	return useMemo(() => {
+		if (!data || !props.showDecodedText) {
+			return undefined;
+		}
+
+		const before = (hasPrevious && previous?.subarray(-lookbehind)) || noBytes;
+		const after = (hasNext && next?.subarray(0, lookahead)) || noBytes;
+		const bytes = new Uint8Array(before.length + data.length + after.length);
+		bytes.set(before);
+		bytes.set(data, before.length);
+		bytes.set(after, before.length + data.length);
+		return decodeCells(
+			encoding,
+			renderControlCharacters,
+			bytes,
+			before.length,
+			before.length + data.length,
+			props.pageStart - before.length,
+		);
+	}, [data, previous, next, hasPrevious, hasNext, encoding, renderControlCharacters]);
 };
 
 const DataPageContents: React.FC<IDataPageProps> = props => {
@@ -1002,6 +1034,20 @@ const DataCell: React.FC<
 	);
 };
 
+/** Classes of spans that show a character across the cells of its bytes, by the number of cells. */
+const decodedSpanClasses = [
+	undefined,
+	style.decodedSpan1,
+	style.decodedSpan2,
+	style.decodedSpan3,
+	style.decodedSpan4,
+];
+
+/** Shows text across several cells of the decoded text, starting at the cell it's in. */
+const DecodedSpan: React.FC<{ cells: number; text: string }> = ({ cells, text }) => (
+	<span className={clsx(style.decodedSpan, decodedSpanClasses[Math.min(cells, 4)])}>{text}</span>
+);
+
 const DataRowContents: React.FC<{
 	offset: number;
 	width: number;
@@ -1021,13 +1067,21 @@ const DataRowContents: React.FC<{
 		memoValue += "," + rawBytes[i];
 		if (decoded) {
 			const cell = decodedStart + i;
-			memoValue += decoded.text[cell] + decoded.kinds[cell];
+			memoValue += decoded.text[cell] + decoded.kinds[cell] + decoded.lengths[cell];
 		}
 	}
 
 	const { bytes, chars } = useMemo(() => {
 		const bytes: React.ReactElement[] = [];
 		const chars: React.ReactElement[] = [];
+		let leadingContinuations = 0;
+		while (
+			decoded &&
+			leadingContinuations < rawBytes.length &&
+			decoded.kinds[decodedStart + leadingContinuations] === DecodedKind.Continuation
+		) {
+			leadingContinuations++;
+		}
 		const searcher = binarySearch<HexDecorator>(d => d.range.end);
 		let j = searcher(offset, decorators);
 		for (let i = 0; i < width; i++) {
@@ -1086,6 +1140,17 @@ const DataRowContents: React.FC<{
 
 			if (decoded) {
 				const cell = decodedStart + i;
+				const kind = decoded.kinds[cell];
+				const length = decoded.lengths[cell];
+				let span: React.ReactNode;
+				if (length > 1) {
+					// Characters of several bytes are shown across their cells in the row.
+					span = <DecodedSpan cells={Math.min(length, width - i)} text={decoded.text[cell]} />;
+				} else if (i === 0 && leadingContinuations > 0) {
+					// The rest of a character that started on an earlier row.
+					span = <DecodedSpan cells={leadingContinuations} text="" />;
+				}
+
 				chars.push(
 					<DataCell
 						key={i}
@@ -1093,14 +1158,15 @@ const DataRowContents: React.FC<{
 						isChar={true}
 						isAppend={false}
 						className={clsx(
-							decoded.kinds[cell] === DecodedKind.Symbol
+							kind === DecodedKind.Symbol
 								? cellStyles.symbolClasses[value]
 								: cellStyles.characterClasses[value],
+							span !== undefined && style.decodedSpanStart,
 							decorator !== undefined && HexDecoratorStyles[decorator.type],
 						)}
 						value={value}
 					>
-						{decoded.text[cell]}
+						{span ?? decoded.text[cell]}
 					</DataCell>,
 				);
 			}
