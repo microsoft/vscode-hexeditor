@@ -172,6 +172,13 @@ export const initializeState = async (): Promise<void> => {
 		if (document.hasFocus()) {
 			onFocus();
 		}
+
+		syncedOffset = store.get(offsetBase);
+		store.sub(offsetBase, () => {
+			if (store.get(offsetBase) !== syncedOffset) {
+				sendDisplayedOffset();
+			}
+		});
 	}
 };
 
@@ -397,6 +404,26 @@ export const scrollToOffset = atom(null, (get, set, byte: number) => {
 	const rowStart = startOfRowContainingByte(byte, get(columnWidth));
 	set(offset, rowStart);
 	set(scrollBounds, bounds => bounds.expandToContain(rowStart));
+});
+
+/**
+ * Displayed offset that both sides of the diff view were last scrolled to.
+ * The host relays the offset each side scrolls to to the other side, which
+ * doesn't send it back, so that the sides don't fight over where to scroll.
+ */
+let syncedOffset: number | undefined;
+
+/** Has the host scroll the other side of the diff view to the displayed offset. */
+export const sendDisplayedOffset = (): void => {
+	if (getReady(store.get).isDiff) {
+		syncedOffset = store.get(offsetBase);
+		messageHandler.sendEvent({ type: MessageType.DisplayedOffsetChanged, offset: syncedOffset });
+	}
+};
+
+onHostMessage(MessageType.SetDisplayedOffset, msg => {
+	syncedOffset = startOfRowContainingByte(msg.offset, store.get(columnWidth));
+	store.set(scrollToOffset, syncedOffset);
 });
 
 /** Current edit mode */

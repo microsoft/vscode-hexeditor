@@ -82,6 +82,8 @@ const hasValidOffsets = (message: FromWebviewMessage, pageSize: number): boolean
 			return isByteCount(message.offset);
 		case MessageType.DoCopy:
 			return message.selections.every(([from, to]) => isByteRange(from, to));
+		case MessageType.DisplayedOffsetChanged:
+			return isByteCount(message.offset);
 		case MessageType.RequestDeletes:
 			return message.deletes.every(d => isByteRange(d.start, d.end));
 		case MessageType.MakeEdits:
@@ -669,6 +671,17 @@ export class HexEditorProvider implements vscode.CustomEditorProvider<HexDocumen
 				break;
 			case MessageType.EditorFocused:
 				this._registry.didFocus(messaging);
+				break;
+			case MessageType.DisplayedOffsetChanged:
+				// Scroll the other side of the diff view along.
+				for (const sibling of this._registry.getDiffSiblings(document)) {
+					for (const siblingMessaging of this._registry.getMessaging(sibling)) {
+						siblingMessaging.sendEvent({
+							type: MessageType.SetDisplayedOffset,
+							offset: message.offset,
+						});
+					}
+				}
 				break;
 		}
 	}

@@ -24,7 +24,6 @@ export const ScrollContainer: React.FC = () => {
 	const [bounds, setBounds] = useAtom(select.scrollBounds);
 	const [offset, setOffset] = useAtom(select.offset);
 	const setScrollLeft = useSetAtom(select.scrollLeft);
-	const previousOffset = useRef<number | undefined>(undefined);
 
 	const [scrollTop, setScrollTop] = useState(0);
 
@@ -48,12 +47,15 @@ export const ScrollContainer: React.FC = () => {
 	);
 
 	useEffect(() => {
-		if (previousOffset.current === offset) {
+		// Scrolling already moved to the offset, but offsets set elsewhere, such
+		// as by the other side of the diff view, must be scrolled to.
+		const newScrollTop = dimension.rowPxHeight * (offset / columnWidth);
+		if (newScrollTop === scrollTop) {
 			return;
 		}
 
 		expandBoundsToContain(offset);
-		setScrollTop(dimension.rowPxHeight * (offset / columnWidth));
+		setScrollTop(newScrollTop);
 	}, [offset]);
 
 	// If scrolling slowly, an individual scroll event might not be able to move
@@ -68,7 +70,6 @@ export const ScrollContainer: React.FC = () => {
 			accumulatedScroll.current = scrollTop - rowNumber * dimension.rowPxHeight;
 			const newOffset = rowNumber * columnWidth;
 			const newScrollTop = rowNumber * dimension.rowPxHeight;
-			previousOffset.current = newOffset;
 			setOffset(newOffset);
 			expandBoundsToContain(newOffset);
 			setScrollTop(newScrollTop);

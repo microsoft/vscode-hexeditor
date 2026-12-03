@@ -119,6 +119,16 @@ export class HexEditorRegistry extends Disposable {
 		return target && this.docs.get(target)?.values().next().value;
 	}
 
+	/** Gets the documents showing the other side of the diff view the document is a side of. */
+	public getDiffSiblings(document: HexDocument): HexDocument[] {
+		const own = document.diffSide;
+		return own
+			? [...this.docs.keys()].filter(
+					d => d.diffSide?.token === own.token && d.diffSide.side !== own.side,
+				)
+			: [];
+	}
+
 	/** returns a diff model using the file uri */
 	public getDiff(uri: vscode.Uri): {
 		builder: HexDiffModelBuilder | undefined;

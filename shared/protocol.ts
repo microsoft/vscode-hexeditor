@@ -26,6 +26,7 @@ export const enum MessageType {
 	TriggerCopyAs,
 	PasteResult,
 	GoToDifferenceRequest,
+	SetDisplayedOffset,
 	//#endregion
 	//#region from webview
 	ReadyRequest,
@@ -41,6 +42,7 @@ export const enum MessageType {
 	RequestPaste,
 	EditorFocused,
 	GoToDifferenceResponse,
+	DisplayedOffsetChanged,
 	//#endregion
 }
 
@@ -210,6 +212,16 @@ export interface GoToDifferenceRequestMessage {
 	direction: 1 | -1;
 }
 
+/**
+ * Scrolls a side of the diff view to the displayed offset of the other side.
+ * Displayed offsets include the padding that lines up the sides, so they're
+ * the same on both sides, unlike file offsets.
+ */
+export interface SetDisplayedOffsetMessage {
+	type: MessageType.SetDisplayedOffset;
+	offset: number;
+}
+
 export type ToWebviewMessage =
 	| ReadyResponseMessage
 	| ReadRangeResponseMessage
@@ -226,7 +238,8 @@ export type ToWebviewMessage =
 	| DeleteAcceptedMessage
 	| TriggerCopyAsMessage
 	| PasteResultMessage
-	| GoToDifferenceRequestMessage;
+	| GoToDifferenceRequestMessage
+	| SetDisplayedOffsetMessage;
 
 export interface ReadRangeMessage {
 	type: MessageType.ReadRangeRequest;
@@ -327,6 +340,12 @@ export interface GoToDifferenceResponseMessage {
 	count: number;
 }
 
+/** Notifies the host that a side of the diff view scrolled to the displayed offset. */
+export interface DisplayedOffsetChangedMessage {
+	type: MessageType.DisplayedOffsetChanged;
+	offset: number;
+}
+
 export type FromWebviewMessage =
 	| ReadRangeMessage
 	| MakeEditsMessage
@@ -342,7 +361,8 @@ export type FromWebviewMessage =
 	| RequestDeletesMessage
 	| RequestPasteMessage
 	| EditorFocusedMessage
-	| GoToDifferenceResponseMessage;
+	| GoToDifferenceResponseMessage
+	| DisplayedOffsetChangedMessage;
 
 export type ExtensionHostMessageHandler = MessageHandler<ToWebviewMessage, FromWebviewMessage>;
 export type WebviewMessageHandler = MessageHandler<FromWebviewMessage, ToWebviewMessage>;

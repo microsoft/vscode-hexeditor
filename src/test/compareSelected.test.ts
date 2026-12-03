@@ -211,6 +211,52 @@ describe("Compare Selected", function () {
 			await waitFor(() => original.selectionState.focused === deleteAt);
 			expect(selection(original)).to.deep.equal({ selected: 2, focused: deleteAt });
 		});
+
+		it("scrolls both sides together", async () => {
+			const { original, modified } = await openDiff();
+			await waitFor(() => registry.activeDocument === modified);
+
+			/** Records the displayed offsets each webview sends and receives. */
+			const record = (doc: HexDocument) => {
+				const messaging = messagingFor(doc);
+				const recorded = { sent: [] as number[], received: [] as number[] };
+				const { messageHandler, sendEvent } = messaging;
+				messaging.messageHandler = msg => {
+					if (msg.type === MessageType.DisplayedOffsetChanged) {
+						recorded.sent.push(msg.offset);
+					}
+					return messageHandler(msg);
+				};
+				messaging.sendEvent = msg => {
+					if (msg.type === MessageType.SetDisplayedOffset) {
+						recorded.received.push(msg.offset);
+					}
+					return sendEvent.call(messaging, msg);
+				};
+				return recorded;
+			};
+			const originalOffsets = record(original);
+			const modifiedOffsets = record(modified);
+
+			// Going to the inserted bytes scrolls the modified side, then the original.
+			await vscode.commands.executeCommand("hexEditor.goToNextDifference");
+			await waitFor(() => originalOffsets.received.length > 0);
+			const scrolledTo = originalOffsets.received[0];
+			expect(scrolledTo).to.be.greaterThan(0).and.at.most(insertAt);
+			expect(modifiedOffsets.sent).to.include(scrolledTo);
+
+			// The original side doesn't send the offset back.
+			await new Promise(r => setTimeout(r, 500));
+			expect(originalOffsets.sent).to.deep.equal([]);
+			expect(modifiedOffsets.received).to.deep.equal([]);
+
+			// Offsets the original side scrolls to are relayed the other way.
+			await messagingFor(original).messageHandler({
+				type: MessageType.DisplayedOffsetChanged,
+				offset: 0x100,
+			});
+			expect(modifiedOffsets.received).to.deep.equal([0x100]);
+		});
 	});
 
 	it("ignores invalid arguments", async () => {

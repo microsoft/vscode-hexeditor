@@ -29,6 +29,8 @@ export const registerDiffNavigation = (ctx: DisplayContext): void => {
 				}
 				ctx.focusedElement = new FocusedElement(false, difference.start);
 				ctx.setSelectionRanges([difference]);
+				// Reveal the difference on the other side too, even if this side didn't scroll.
+				select.sendDisplayedOffset();
 			}
 
 			return { type: MessageType.GoToDifferenceResponse, index, count: differences.length };

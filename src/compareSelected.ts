@@ -1,17 +1,16 @@
 import * as vscode from "vscode";
 import { formQuery, parseQuery } from "../shared/util/uri";
+import { randomString } from "./util";
 
-const uuidGenerator = () => {
-	let uuid = 0;
-	return () => (uuid++).toString();
-};
-const uuid = uuidGenerator();
-
-/** Gets the `hexdiff:` URIs that open the two files in the hex diff editor. */
+/**
+ * Gets the `hexdiff:` URIs that open the two files in the hex diff editor.
+ * The token pairs the sides. It's random, so that diffs VS Code restores
+ * from a previous session don't pair with new ones.
+ */
 export const getCompareUris = (
 	originalFile: vscode.Uri,
 	modifiedFile: vscode.Uri,
-	token = uuid(),
+	token = randomString(16),
 ): [original: vscode.Uri, modified: vscode.Uri] => {
 	const toDiffUri = (file: vscode.Uri, side: "original" | "modified") =>
 		file.with({
