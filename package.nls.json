@@ -7,6 +7,7 @@
 	"hexeditor.dataInspector.autoReveal": "Whether to auto reveal the data inspector when the hex editor is opened.",
 	"hexeditor.defaultEndianness": "The endianness selected when loading the editor.",
 	"hexeditor.columnWidth": "The number of bytes per row to show in the editor.",
+	"hexeditor.bytesPerGroup": "The number of bytes to show together in each group, with a gap between groups. Groups start at the beginning of each row, so if a row isn't a whole number of groups, its last group is shorter.",
 	"hexeditor.showDecodedText": "Whether decoded text should be shown in the editor.",
 	"hexeditor.showOpenFileButton": "Show Hex Editor button in editor menu.",
 	"hexeditor.defaultEditMode": "The edit mode used when a file is opened in the hex editor. The mode can still be switched in each editor with the \"Hex Editor: Switch Edit Mode\" command, the Insert key, or the status bar.",

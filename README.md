@@ -30,6 +30,10 @@ The hex editor can be set as the default editor for certain file types by using 
 
 By default, typing in the hex editor inserts new bytes before the focused byte. To overwrite bytes instead, press <kbd>Insert</kbd>, click the edit mode in the status bar, or run "Hex Editor: Switch Edit Mode". The mode new editors open in can be changed with the `hexeditor.defaultEditMode` setting.
 
+## Grouping Bytes
+
+To show bytes in groups of 2, 4, 8, or 16, like `0A1B 2C3D`, choose "Bytes per group" in the editor's settings (the gear at its top left) or change the `hexeditor.bytesPerGroup` setting. Groups start at the beginning of each row, so if the bytes per row aren't a multiple of the group size, the last group of each row is shorter.
+
 ## Configuring the Data Inspector
 
 By default, the data inspector is shown just to the right of the data grid (or decoded text if enabled), but it can be configured (via the `hexeditor.inspectorType` setting) to instead show up while hovering over a data cell.

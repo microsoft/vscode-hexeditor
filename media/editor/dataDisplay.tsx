@@ -15,6 +15,7 @@ import {
 } from "../../shared/protocol";
 import { binarySearch } from "../../shared/util/binarySearch";
 import { Range } from "../../shared/util/range";
+import { startsGroup } from "./byteGroups";
 import { PasteContext, PastePopup } from "./copyPaste";
 import _style from "./dataDisplay.css";
 import {
@@ -46,15 +47,26 @@ import {
 
 const style = throwOnUndefinedAccessInDev(_style);
 
-const EmptyDataCell = () => (
-	<span className={dataCellCls} aria-hidden style={{ visibility: "hidden" }}>
+const EmptyDataCell: React.FC<{ className?: string }> = ({ className }) => (
+	<span className={clsx(dataCellCls, className)} aria-hidden style={{ visibility: "hidden" }}>
 		00
 	</span>
 );
 
-const Byte: React.FC<{ value: number }> = ({ value }) => (
-	<span className={dataCellCls}>{value.toString(16).padStart(2, "0").toUpperCase()}</span>
+const Byte: React.FC<{ value: number; className?: string }> = ({ value, className }) => (
+	<span className={clsx(dataCellCls, className)}>
+		{value.toString(16).padStart(2, "0").toUpperCase()}
+	</span>
 );
+
+/**
+ * Gets the class that places the byte in the column of a row in its group.
+ * Single bytes keep their square cells.
+ */
+const getByteGroupCls = (column: number, bytesPerGroup: number) =>
+	bytesPerGroup > 1
+		? clsx(style.groupedByte, startsGroup(column, bytesPerGroup) && style.groupStart)
+		: undefined;
 
 // Byte cells are square, and show two (hex) characters, but text cells show a
 // single character so can be narrower--by this constant multiplier.
@@ -174,6 +186,7 @@ const getHorizontalSpan = (element: Element, container: Element) => {
 export const DataHeader: React.FC = () => {
 	const ctx = useDisplayContext();
 	const editorSettings = useAtomValue(select.editorSettings);
+	const bytesPerGroup = useAtomValue(select.bytesPerGroup);
 	const inspectorLocation = useAtomValue(select.dataInspectorLocation);
 	const setColumnsWidth = useSetAtom(select.columnsWidth);
 	const setGutterWidth = useSetAtom(select.addressGutterWidth);
@@ -206,9 +219,15 @@ export const DataHeader: React.FC = () => {
 					<Address style={{ visibility: "hidden" }}>00000000</Address>
 				</DataCellGroup>
 				<DataCellGroup ref={bytesRef}>
-					{new Array(editorSettings.columnWidth).fill(0).map((_v, i) => (
-						<Byte key={i} value={i & 0xff} />
-					))}
+					{new Array(editorSettings.columnWidth).fill(0).map((_v, i) => {
+						const className = getByteGroupCls(i, bytesPerGroup);
+						// Grouped bytes are labeled once, above the first byte of each group.
+						return i % bytesPerGroup === 0 ? (
+							<Byte key={i} value={i & 0xff} className={className} />
+						) : (
+							<span key={i} className={clsx(dataCellCls, className)} />
+						);
+					})}
 				</DataCellGroup>
 				{editorSettings.showDecodedText && (
 					// Calculated decoded width so that the Data Inspector is displayed at the right position
@@ -534,6 +553,7 @@ export const DataDisplay: React.FC = () => {
 const DataRows: React.FC = () => {
 	const offset = useAtomValue(select.offset);
 	const columnWidth = useAtomValue(select.columnWidth);
+	const bytesPerGroup = useAtomValue(select.bytesPerGroup);
 	const showDecodedText = useAtomValue(select.showDecodedText);
 	const dimensions = useAtomValue(select.dimensions);
 	const fileSize = useAtomValue(select.fileSize) ?? Infinity;
@@ -558,6 +578,7 @@ const DataRows: React.FC = () => {
 				rowsEnd={Math.min(i + dataPageSize, offset + displayedBytes)}
 				top={((i - offset) / columnWidth) * dimensions.rowPxHeight}
 				columnWidth={columnWidth}
+				bytesPerGroup={bytesPerGroup}
 				showDecodedText={showDecodedText}
 				fileSize={fileSize}
 				dimensions={dimensions}
@@ -568,25 +589,29 @@ const DataRows: React.FC = () => {
 	return <>{rows}</>;
 };
 
-const LoadingDataRow: React.FC<{ width: number; showDecodedText: boolean }> = ({
-	width,
-	showDecodedText,
-}) => {
-	const cells: React.ReactNode[] = [];
+const LoadingDataRow: React.FC<{
+	width: number;
+	bytesPerGroup: number;
+	showDecodedText: boolean;
+}> = ({ width, bytesPerGroup, showDecodedText }) => {
+	const bytes: React.ReactNode[] = [];
+	const chars: React.ReactNode[] = [];
 	const text = strings.loadingUpper;
 	for (let i = 0; i < width; i++) {
 		const str = (text[i * 2] || ".") + (text[i * 2 + 1] || ".");
-		cells.push(
-			<span className={dataCellCls} aria-hidden style={{ opacity: 0.5 }} key={i}>
+		const cell = (className?: string) => (
+			<span className={clsx(dataCellCls, className)} aria-hidden style={{ opacity: 0.5 }} key={i}>
 				{str}
-			</span>,
+			</span>
 		);
+		bytes.push(cell(getByteGroupCls(i, bytesPerGroup)));
+		chars.push(cell());
 	}
 
 	return (
 		<>
-			<DataCellGroup>{cells}</DataCellGroup>
-			{showDecodedText && <DataCellGroup>{cells}</DataCellGroup>}
+			<DataCellGroup>{bytes}</DataCellGroup>
+			{showDecodedText && <DataCellGroup>{chars}</DataCellGroup>}
 		</>
 	);
 };
@@ -605,6 +630,7 @@ interface IDataPageProps {
 
 	// common properties:
 	columnWidth: number;
+	bytesPerGroup: number;
 	fileSize: number;
 	showDecodedText: boolean;
 	dimensions: select.IDimensions;
@@ -647,7 +673,11 @@ const generateRows = (
 const LoadingDataRows: React.FC<IDataPageProps> = props => (
 	<>
 		{generateRows(props, () => (
-			<LoadingDataRow width={props.columnWidth} showDecodedText={props.showDecodedText} />
+			<LoadingDataRow
+				width={props.columnWidth}
+				bytesPerGroup={props.bytesPerGroup}
+				showDecodedText={props.showDecodedText}
+			/>
 		))}
 	</>
 );
@@ -669,6 +699,7 @@ const DataPageContents: React.FC<IDataPageProps> = props => {
 						offset - props.pageStart + props.columnWidth,
 					)}
 					width={props.columnWidth}
+					bytesPerGroup={props.bytesPerGroup}
 					showDecodedText={props.showDecodedText}
 					isRowWithInsertDataCell={isRowWithInsertDataCell}
 					decorators={decorators}
@@ -935,11 +966,20 @@ const DataCell: React.FC<
 const DataRowContents: React.FC<{
 	offset: number;
 	width: number;
+	bytesPerGroup: number;
 	showDecodedText: boolean;
 	rawBytes: Uint8Array;
 	isRowWithInsertDataCell: boolean;
 	decorators: HexDecorator[];
-}> = ({ offset, width, showDecodedText, rawBytes, isRowWithInsertDataCell, decorators }) => {
+}> = ({
+	offset,
+	width,
+	bytesPerGroup,
+	showDecodedText,
+	rawBytes,
+	isRowWithInsertDataCell,
+	decorators,
+}) => {
 	let memoValue = "";
 	const ctx = useDisplayContext();
 	for (const byte of rawBytes) {
@@ -954,6 +994,7 @@ const DataRowContents: React.FC<{
 		for (let i = 0; i < width; i++) {
 			const boffset = offset + i;
 			const value = rawBytes[i];
+			const groupCls = getByteGroupCls(i, bytesPerGroup);
 			let decorator: HexDecorator | undefined = undefined;
 			// Searches for the decorator, if any. Leverages the fact that
 			// the decorators are sorted by range.
@@ -968,7 +1009,14 @@ const DataRowContents: React.FC<{
 			if (value === undefined) {
 				if (isRowWithInsertDataCell && !ctx.isReadonly) {
 					bytes.push(
-						<DataCell key={i} offset={boffset} isChar={false} isAppend={true} value={value}>
+						<DataCell
+							key={i}
+							className={groupCls}
+							offset={boffset}
+							isChar={false}
+							isAppend={true}
+							value={value}
+						>
 							+
 						</DataCell>,
 					);
@@ -981,7 +1029,7 @@ const DataRowContents: React.FC<{
 					}
 					isRowWithInsertDataCell = false;
 				} else {
-					bytes.push(<EmptyDataCell key={i} />);
+					bytes.push(<EmptyDataCell key={i} className={groupCls} />);
 					if (showDecodedText) {
 						chars.push(<EmptyDataCell key={i} />);
 					}
@@ -992,7 +1040,7 @@ const DataRowContents: React.FC<{
 			bytes.push(
 				<DataCell
 					key={i}
-					className={clsx(decorator !== undefined && HexDecoratorStyles[decorator.type])}
+					className={clsx(groupCls, decorator !== undefined && HexDecoratorStyles[decorator.type])}
 					offset={boffset}
 					isChar={false}
 					isAppend={false}
@@ -1023,7 +1071,15 @@ const DataRowContents: React.FC<{
 		}
 
 		return { bytes, chars };
-	}, [memoValue, offset, width, decorators, showDecodedText, isRowWithInsertDataCell]);
+	}, [
+		memoValue,
+		offset,
+		width,
+		bytesPerGroup,
+		decorators,
+		showDecodedText,
+		isRowWithInsertDataCell,
+	]);
 
 	return (
 		<>

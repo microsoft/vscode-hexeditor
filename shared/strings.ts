@@ -37,6 +37,7 @@ export interface ILocalizedStrings {
 	openSettings: string;
 	showDecodedText: string;
 	bytesPerRow: string;
+	bytesPerGroup: string;
 	close: string;
 	dataInspector: string;
 	endOfFile: string;

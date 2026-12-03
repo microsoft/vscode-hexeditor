@@ -1,12 +1,12 @@
 import SettingsGearIcon from "@vscode/codicons/src/icons/settings-gear.svg";
-import { useAtom } from "jotai";
+import { useAtom, useAtomValue, useSetAtom } from "jotai";
 import React, { useState } from "react";
-import { maxColumnWidth } from "../../shared/protocol";
+import { bytesPerGroupChoices, maxColumnWidth } from "../../shared/protocol";
 import _style from "./settings.css";
 import * as select from "./state";
 import { strings } from "./strings";
 import { throwOnUndefinedAccessInDev } from "./util";
-import { VsIconButton, VsTextField, VsWidgetPopover } from "./vscodeUi";
+import { VsIconButton, VsSelect, VsTextField, VsWidgetPopover } from "./vscodeUi";
 
 const style = throwOnUndefinedAccessInDev(_style);
 
@@ -35,6 +35,7 @@ const SettingsContent: React.FC = () => (
 	<div className={style.content}>
 		<TextCheckbox />
 		<ColumnWidth />
+		<BytesPerGroup />
 	</div>
 );
 
@@ -77,6 +78,28 @@ const ColumnWidth: React.FC = () => {
 				style={{ width: 40 }}
 				onChange={updateColumnWidth}
 			/>
+		</>
+	);
+};
+
+const BytesPerGroup: React.FC = () => {
+	const updateSettings = useSetAtom(select.editorSettings);
+	const bytesPerGroup = useAtomValue(select.bytesPerGroup);
+
+	return (
+		<>
+			<label htmlFor="bytes-per-group">{strings.bytesPerGroup}</label>
+			<VsSelect
+				id="bytes-per-group"
+				value={bytesPerGroup}
+				onChange={evt => updateSettings(s => ({ ...s, bytesPerGroup: Number(evt.target.value) }))}
+			>
+				{bytesPerGroupChoices.map(n => (
+					<option key={n} value={n}>
+						{n}
+					</option>
+				))}
+			</VsSelect>
 		</>
 	);
 };

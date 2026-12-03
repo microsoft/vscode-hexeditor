@@ -159,3 +159,20 @@
 .data-cell-char {
 	width: calc(var(--cell-size) * 0.7) !important;
 }
+
+/*
+ * Grouped bytes are only as wide as their digits, so the digits of a group
+ * run together and read as one value, with a digit-wide gap between groups.
+ */
+.grouped-byte {
+	width: 2ch !important;
+}
+
+.group-start {
+	margin-left: 1ch;
+}
+
+/* Keep the cursor of a grouped byte off its neighbors' digits. */
+.grouped-byte.data-cell-replace {
+	outline-offset: 0;
+}
