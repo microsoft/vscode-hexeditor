@@ -156,10 +156,11 @@ export class HexDocument extends Disposable implements vscode.CustomDocument {
 	}
 
 	/**
-	 * Gets whether the model is read-only.
+	 * Gets whether the model is read-only. Sides of the diff view are, since
+	 * their differences are only computed when they open.
 	 */
 	public get isReadonly(): boolean {
-		return this.model.isReadonly;
+		return this.model.isReadonly || !!this.diffModel;
 	}
 
 	/**

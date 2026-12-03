@@ -6,6 +6,8 @@ import { TelemetryReporter } from "@vscode/extension-telemetry";
 import { expect } from "chai";
 import { promises as fs } from "fs";
 import * as vscode from "vscode";
+import { DiffExtensionHostMessageHandler } from "../../shared/diffWorkerProtocol";
+import { HexDiffModel } from "../../shared/hexDiffModel";
 import { HexDocumentEdit, HexDocumentEditOp } from "../../shared/hexDocumentModel";
 import { Backup } from "../backup";
 import { HexDocument } from "../hexDocument";
@@ -45,6 +47,21 @@ describe("HexDocument", () => {
 		expect((await open(file.with({ query: "baseAddress=32" }))).baseAddress).to.equal(32);
 		expect((await open(file.with({ query: "baseAddress=0xZZ" }))).baseAddress).to.equal(0);
 		expect((await open(file.with({ query: "baseAddress=-5" }))).baseAddress).to.equal(0);
+	});
+
+	it("is read-only when showing a side of the diff view", async () => {
+		const builder = new HexDiffModel.Builder({} as DiffExtensionHostMessageHandler);
+		const sides = await Promise.all(
+			(["original", "modified"] as const).map(async side => {
+				const uri = (await getTempFile(original)).with({ query: `side=${side}&token=t` });
+				const context = { backupId: undefined, untitledDocumentData: undefined };
+				const { document } = await HexDocument.create(uri, context, telemetry, builder);
+				documents.push(document);
+				return document;
+			}),
+		);
+		expect(sides.map(d => d.isReadonly)).to.deep.equal([true, true]);
+		expect((await open(await getTempFile(original))).isReadonly).to.equal(false);
 	});
 
 	it("restores unsaved edits from a backup", async () => {
