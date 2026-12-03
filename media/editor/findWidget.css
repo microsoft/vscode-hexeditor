@@ -38,6 +38,17 @@
 	box-shadow: 0 0 8px 2px var(--vscode-widget-shadow);
 }
 
+@media (prefers-reduced-motion) {
+	.wrapper {
+		transition: none;
+	}
+}
+
+/* VS Code's workbench.reduceMotion setting */
+:global(.vscode-reduce-motion) .wrapper {
+	transition: none;
+}
+
 .replace-toggle {
 	align-self: stretch;
 	height: initial !important;
