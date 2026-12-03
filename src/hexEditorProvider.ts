@@ -575,6 +575,11 @@ export class HexEditorProvider implements vscode.CustomEditorProvider<HexDocumen
 				return { type: MessageType.PasteResult, pasted: true };
 			}
 			case MessageType.DoCopy: {
+				// Keep the clipboard if no bytes are selected, such as only padding in the diff view.
+				if (!message.selections.some(([from, to]) => to > from)) {
+					return;
+				}
+
 				// The selection is in offsets of the edited document, so copy what the editor shows.
 				const parts = await Promise.all(
 					message.selections
