@@ -155,6 +155,10 @@ export const toFileOffsets = (
 
 	switch (message.type) {
 		case MessageType.SetInspectByte:
+			// A selection maps as a range, which starts at its first byte of the file.
+			if (message.offset !== undefined && message.end !== undefined) {
+				return { ...message, offset: map.toFile(message.offset), end: map.toFile(message.end) };
+			}
 			return {
 				...message,
 				offset: message.offset === undefined ? undefined : map.toFileByte(message.offset),

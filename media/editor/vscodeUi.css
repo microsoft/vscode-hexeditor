@@ -68,6 +68,19 @@
 	border-color: var(--vscode-inputValidation-errorBorder) !important;
 }
 
+.vs-select {
+	background: var(--vscode-dropdown-background);
+	border: 1px solid var(--vscode-dropdown-border, transparent);
+	color: var(--vscode-dropdown-foreground);
+	font-family: var(--vscode-font-family);
+	padding: 2px 4px;
+}
+
+.vs-select:focus {
+	outline: 1px solid var(--vscode-focusBorder);
+	outline-offset: -1px;
+}
+
 .vs-progress-indicator {
 	position: absolute;
 	top: 0;
@@ -167,6 +180,11 @@
 	z-index: 1;
 }
 
+.popover:focus-visible {
+	outline: 1px solid var(--vscode-focusBorder);
+	outline-offset: -1px;
+}
+
 .popover-hidden {
 	opacity: 0;
 	pointer-events: none;
@@ -186,6 +204,30 @@
 @keyframes fadeIn {
 	from { opacity: 0; }
 	to { opacity: 1; }
+}
+
+@media (prefers-reduced-motion) {
+	.tooltip-popover {
+		transition: none;
+		animation: none;
+	}
+
+	/* Show a still bar while busy rather than a moving one. */
+	.vs-progress-indicator::before {
+		animation: none;
+		width: 100%;
+	}
+}
+
+/* VS Code's workbench.reduceMotion setting */
+:global(.vscode-reduce-motion) .tooltip-popover {
+	transition: none;
+	animation: none;
+}
+
+:global(.vscode-reduce-motion) .vs-progress-indicator::before {
+	animation: none;
+	width: 100%;
 }
 
 .tooltip-arrow {

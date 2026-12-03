@@ -2,6 +2,7 @@
  * Copyright (C) Microsoft Corporation. All rights reserved.
  *--------------------------------------------------------*/
 
+import { EventEmitter } from "cockatiel";
 import { atom, createStore, type Atom, type Getter, type SetStateAction } from "jotai";
 import { atomFamily } from "jotai-family";
 import { HexDecorator, HexDecoratorType } from "../../shared/decorators";
@@ -28,14 +29,18 @@ import {
 	ReadRangeResponseMessage,
 	ReadyResponseMessage,
 	SavedMessage,
+	SearchResult,
 	SearchResultsWithProgress,
 	SetEditsMessage,
+	SetEditsReason,
 	ToWebviewMessage,
 	WebviewMessage,
 } from "../../shared/protocol";
 import { deserializeEdits, serializeEdits } from "../../shared/serialization";
 import { binarySearch } from "../../shared/util/binarySearch";
 import { Range } from "../../shared/util/range";
+import { defaultDecodedTextEncoding } from "./decodedText";
+import { getApproxBytesWidth, toBytesPerGroup } from "./byteGroups";
 import { getRevealScrollPosition } from "./scrolling";
 import { clamp, getScrollDimensions } from "./util";
 
@@ -210,9 +215,11 @@ export const dataInspectorLocation = atom(get => {
 	}
 
 	// rough approximation, if there's no enough horizontal width then use a hover instead
-	// rowPxHeight * columnWidth is the width of the 'bytes' display. Double it
-	// for the Decoded Text, if any, plus some sensible padding.
-	if (d.rowPxHeight * settings.columnWidth * (settings.showDecodedText ? 2 : 1) + 100 > d.width) {
+	// Decoded text is roughly as wide as ungrouped bytes, rowPxHeight * columnWidth,
+	// so count that for it, if shown, plus some sensible padding.
+	const bytesWidth = getApproxBytesWidth(settings.columnWidth, get(bytesPerGroup), d.rowPxHeight);
+	const textWidth = settings.showDecodedText ? d.rowPxHeight * settings.columnWidth : 0;
+	if (bytesWidth + textWidth + 100 > d.width) {
 		return InspectorLocation.Hover;
 	}
 
@@ -262,9 +269,20 @@ export const editorSettings = atom(
 
 export const columnWidth = atom(get => get(editorSettings).columnWidth);
 
+/** Number of bytes shown together in each group. */
+export const bytesPerGroup = atom(get => toBytesPerGroup(get(editorSettings).bytesPerGroup));
+
 export const copyType = atom(get => get(editorSettings).copyType);
 
 export const showDecodedText = atom(get => get(editorSettings).showDecodedText);
+
+export const byteColors = atom(get => get(editorSettings).byteColors);
+
+export const renderControlCharacters = atom(get => !!get(editorSettings).renderControlCharacters);
+
+export const decodedTextEncoding = atom(
+	get => get(editorSettings).decodedTextEncoding ?? defaultDecodedTextEncoding,
+);
 
 // Atom used to invalidate data when a reload is requested.
 const reloadGeneration = atom(0);
@@ -512,15 +530,29 @@ export const unsavedAndDecoratorEditTimeline = atom(get =>
 	buildEditTimeline([...get(edits).slice(get(unsavedEditIndex)), ...get(emptyDecoratorEdits)]),
 );
 
+const hostEditsEmitter = new EventEmitter<{
+	previous: readonly HexDocumentEdit[];
+	edits: readonly HexDocumentEdit[];
+	reason: SetEditsReason;
+}>();
+
+/** Fires when the extension host changes the edits for a reason, such as undo. */
+export const onDidApplyHostEdits = hostEditsEmitter.addListener;
+
 // Host-originated updates write the base atoms directly so they are not
 // echoed back to the host. Multi-atom updates go through write-only atoms so
 // subscribers see a single consistent change.
-const applyHostEdits = atom(null, (_get, set, msg: SetEditsMessage) => {
+const applyHostEdits = atom(null, (get, set, msg: SetEditsMessage) => {
 	if (msg.replaceFileSize !== undefined) {
 		set(diskFileSize, msg.replaceFileSize ?? undefined);
 	}
+	const previous = get(editsBase);
 	const edits = deserializeEdits(msg.edits);
-	set(editsBase, prev => (msg.appendOnly ? [...prev, ...edits] : edits));
+	const next = msg.appendOnly ? [...previous, ...edits] : edits;
+	set(editsBase, next);
+	if (msg.reason !== undefined) {
+		hostEditsEmitter.emit({ previous, edits: next, reason: msg.reason });
+	}
 });
 
 const applySaved = atom(null, (get, set, msg: SavedMessage) => {
@@ -639,6 +671,25 @@ const editedPages = (timeline: Atom<IEditTimeline>) =>
 /** Pages of the displayed data, including unsaved edits and the padding of the diff view. */
 export const editedDataPages = editedPages(unsavedAndDecoratorEditTimeline);
 
+/** Reads displayed bytes, including unsaved edits, which may span pages. */
+export const readDisplayedBytes = async (offset: number, length: number): Promise<Uint8Array> => {
+	const pageSize = store.get(dataPageSize);
+	const bytes = new Uint8Array(length);
+	let read = 0;
+	while (read < length) {
+		const pageNo = Math.floor((offset + read) / pageSize);
+		const page = await store.get(editedDataPages(pageNo));
+		const start = offset + read - pageNo * pageSize;
+		const chunk = page.subarray(start, start + length - read);
+		if (chunk.length === 0) {
+			break;
+		}
+		bytes.set(chunk, read);
+		read += chunk.length;
+	}
+	return bytes.subarray(0, read);
+};
+
 /** Pages of the file, including unsaved edits, by file offset. Unlike displayed data, they have no padding. */
 export const filePages = editedPages(unsavedEditTimeline);
 
@@ -670,3 +721,18 @@ onHostMessage(MessageType.SearchProgress, msg => {
 		results: prev.results.concat(msg.data.results),
 	}));
 });
+
+export interface ISearchHighlights {
+	/** Matches to highlight, sorted by offset. */
+	results: readonly SearchResult[];
+	/** The match the find widget is on, if any. */
+	current?: SearchResult;
+}
+
+export const noSearchHighlights: ISearchHighlights = { results: [] };
+
+/**
+ * Search matches the data display highlights. The find widget sets them while
+ * it's open and its results are up to date.
+ */
+export const searchHighlights = atom<ISearchHighlights>(noSearchHighlights);

@@ -15,6 +15,7 @@ import {
 	ReadyResponseMessage,
 	SearchProgressMessage,
 	SetEditsMessage,
+	SetEditsReason,
 	ToWebviewMessage,
 } from "../../shared/protocol";
 import { deserializeEdits, serializeEdits } from "../../shared/serialization";
@@ -219,6 +220,27 @@ describe("hex editor (integration)", function () {
 		expect(await editor.onDisk()).to.deep.equal(await editor.contents());
 	});
 
+	it("tells the webview which edits were pasted, undone, and redone", async () => {
+		const editor = await open();
+		await editor.send({
+			type: MessageType.DoPaste,
+			mode: PasteMode.Insert,
+			offset: 2,
+			data: new Uint8Array([0xaa]),
+		});
+		const pasted = [0, 1, 0xaa, 2, 3, 4, 5, 6, 7, 8, 9];
+		await waitForContents(editor, pasted);
+		await undoRedo("undo");
+		await waitForContents(editor, original);
+		await undoRedo("redo");
+		await waitForContents(editor, pasted);
+
+		const reasons = editor.sent
+			.filter((m): m is SetEditsMessage => m.type === MessageType.SetEdits && !!m.reason)
+			.map(m => m.reason);
+		expect(reasons).to.deep.equal([SetEditsReason.Paste, SetEditsReason.Undo, SetEditsReason.Redo]);
+	});
+
 	it("deletes every range of a multi-range selection", async () => {
 		const editor = await open();
 		const reply = await editor.send({
@@ -322,6 +344,56 @@ describe("hex editor (integration)", function () {
 			() => registry.activeDocument?.uri.toString() === uri.toString(),
 			"the hex editor to open",
 		);
+	});
+
+	it("opens the file it's given in the hex editor", async () => {
+		const active = await getTempFile(new TextEncoder().encode("active"));
+		const given = await getTempFile(new TextEncoder().encode("given"));
+		await vscode.window.showTextDocument(active);
+
+		// Editor title buttons pass their editor's file, which needn't be the active one.
+		await vscode.commands.executeCommand("hexEditor.openFile", given);
+		await waitFor(
+			() => registry.activeDocument?.uri.toString() === given.toString(),
+			"the given file to open",
+		);
+
+		// The Explorer passes the clicked file and then the selected files.
+		await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+		await vscode.commands.executeCommand("hexEditor.openInHexEditor", active, [active]);
+		await waitFor(
+			() => registry.activeDocument?.uri.toString() === active.toString(),
+			"the clicked file to open",
+		);
+
+		// Without a file, it has nothing to open.
+		await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+		await vscode.commands.executeCommand("hexEditor.openInHexEditor");
+		expect(vscode.window.tabGroups.all.flatMap(g => g.tabs)).to.deep.equal([]);
+	});
+
+	it("reopens hex editors with the text editor", async () => {
+		const tabInputs = (uri: vscode.Uri) =>
+			vscode.window.tabGroups.all
+				.flatMap(g => g.tabs)
+				.map(tab => tab.input)
+				.filter(input => (input as { uri?: unknown }).uri?.toString() === uri.toString());
+		const reopensWithText = (uri: vscode.Uri) =>
+			waitFor(() => {
+				const inputs = tabInputs(uri);
+				return inputs.length === 1 && inputs[0] instanceof vscode.TabInputText;
+			}, "the text editor to replace the hex editor");
+		const hello = Array.from(new TextEncoder().encode("hello"));
+
+		// Editor title buttons pass their editor's file.
+		const first = await open(hello);
+		await vscode.commands.executeCommand("hexEditor.reopenWithTextEditor", first.uri);
+		await reopensWithText(first.uri);
+
+		// The command palette reopens the active hex editor.
+		const second = await open(hello);
+		await vscode.commands.executeCommand("hexEditor.reopenWithTextEditor");
+		await reopensWithText(second.uri);
 	});
 
 	describe("when the file changes on disk", () => {

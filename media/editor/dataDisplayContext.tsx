@@ -4,11 +4,13 @@ import { HexDocumentEdit } from "../../shared/hexDocumentModel";
 import { MessageType } from "../../shared/protocol";
 import { Range, RangeDirection, getRangeSelectionsFromStack } from "../../shared/util/range";
 import _style from "./dataDisplayContext.css";
+import { getInspectedSelection } from "./inspectedSelection";
 import { IRowSelection } from "./rowSelection";
 import {
 	displayOffsets,
 	getWebviewState,
 	messageHandler,
+	offset,
 	registerHandler,
 	setWebviewState,
 	store,
@@ -18,7 +20,6 @@ import { throwOnUndefinedAccessInDev } from "./util";
 const style = throwOnUndefinedAccessInDev(_style);
 
 export class FocusedElement {
-	public static readonly zero = new FocusedElement(false, 0);
 	public readonly key = (BigInt(this.byte) << 1n) | (this.char ? 1n : 0n);
 
 	constructor(
@@ -43,6 +44,19 @@ export class FocusedElement {
 
 const selectionStateKey = "DisplayContextSelection";
 
+/** Focus state of a data cell, as flags. */
+export const enum CellFocus {
+	None = 0,
+	/** The cell has focus, and shows the cursor. */
+	Focused = 1 << 0,
+	/**
+	 * The cell is in the tab order. Only the hex and decoded text cells of the
+	 * last focused byte are, so that Tab moves into the grid, between its two
+	 * columns, and out of it, rather than through every byte.
+	 */
+	TabStop = 1 << 1,
+}
+
 type SelectionState = { start: number; end: number; dir: RangeDirection }[];
 
 /**
@@ -55,6 +69,9 @@ export class DisplayContext {
 	);
 	private _hoveredByte?: FocusedElement;
 	private _focusedByte?: FocusedElement;
+	private _tabStop = new FocusedElement(false, store.get(offset));
+	private _isTabStopRendered = false;
+	private isWindowBlurred = false;
 	private _unsavedRanges: readonly Range[] = [];
 	private readonly unsavedRangesEmitter = new EventEmitter<readonly Range[]>();
 	private readonly selectionChangeEmitter = new EventEmitter<{
@@ -64,9 +81,12 @@ export class DisplayContext {
 	private readonly hoverChangeEmitter = new EventEmitter<FocusedElement | undefined>();
 	private readonly hoverChangeHandlers = new Map<bigint, (isSelected: boolean) => void>();
 	private readonly focusChangeEmitter = new EventEmitter<FocusedElement | undefined>();
-	private readonly focusChangeHandlers = new Map<bigint, (isSelected: boolean) => void>();
+	private readonly cellFocusHandlers = new Map<bigint, () => void>();
 	private readonly focusChangeGenericHandler = new EventEmitter<number | undefined>();
+	private readonly tabStopRenderedEmitter = new EventEmitter<boolean>();
 	private readonly revealColumnEmitter = new EventEmitter<number>();
+	private _inspectedSelection?: Range;
+	private readonly inspectedSelectionEmitter = new EventEmitter<Range | undefined>();
 
 	/**
 	 * If the user is currently selecting data, the 'anchor' byte they started from.
@@ -121,24 +141,102 @@ export class DisplayContext {
 	}
 
 	/**
-	 * Emitter that fires when the given byte is focused or unfocused.
+	 * Emitter that fires when the {@link CellFocus} of the given cell may have
+	 * changed. Cells register while they're rendered.
 	 */
-	public onDidChangeFocus(
-		element: FocusedElement,
-		listener: (isFocused: boolean) => void,
-	): IDisposable {
-		if (this.focusChangeHandlers.has(element.key)) {
+	public onDidChangeCellFocus(element: FocusedElement, listener: () => void): IDisposable {
+		if (this.cellFocusHandlers.has(element.key)) {
 			throw new Error(`Duplicate focus change handler for byte ${element.byte}`);
 		}
 
-		this.focusChangeHandlers.set(element.key, listener);
-		return { dispose: () => this.focusChangeHandlers.delete(element.key) };
+		this.cellFocusHandlers.set(element.key, listener);
+		this.updateIsTabStopRendered();
+		return {
+			dispose: () => {
+				this.cellFocusHandlers.delete(element.key);
+				this.updateIsTabStopRendered();
+			},
+		};
+	}
+
+	/** Gets the focus state of the cell. */
+	public getCellFocus(element: FocusedElement): CellFocus {
+		let state = CellFocus.None;
+		if (this._focusedByte?.key === element.key && !this.isWindowBlurred) {
+			state |= CellFocus.Focused;
+		}
+		if (this._tabStop.byte === element.byte) {
+			state |= CellFocus.TabStop;
+		}
+		return state;
+	}
+
+	/**
+	 * Byte whose cells are in the tab order: the last focused byte, or the
+	 * first byte displayed when the editor opened.
+	 */
+	public get tabStop(): FocusedElement {
+		return this._tabStop;
+	}
+
+	/**
+	 * Whether a cell of the {@link tabStop} is rendered. When it isn't, the
+	 * grid itself has to be in the tab order, or Tab would skip over it.
+	 */
+	public get isTabStopRendered(): boolean {
+		return this._isTabStopRendered;
+	}
+
+	/** Emitter that fires when {@link isTabStopRendered} changes. */
+	public readonly onDidChangeIsTabStopRendered = this.tabStopRenderedEmitter.addListener;
+
+	private updateIsTabStopRendered() {
+		const isRendered =
+			this.cellFocusHandlers.has(this._tabStop.key) ||
+			this.cellFocusHandlers.has(this._tabStop.other().key);
+		if (isRendered !== this._isTabStopRendered) {
+			this._isTabStopRendered = isRendered;
+			this.tabStopRenderedEmitter.emit(isRendered);
+		}
+	}
+
+	private notifyCellFocus(element: FocusedElement | undefined) {
+		if (element) {
+			this.cellFocusHandlers.get(element.key)?.();
+			this.cellFocusHandlers.get(element.other().key)?.();
+		}
+	}
+
+	/**
+	 * Focuses the cell, scrolling to it if needed. Unlike setting
+	 * {@link focusedElement}, this also moves DOM focus back to the cell if it's
+	 * already the focused element, such as when focus is in a popup.
+	 */
+	public focusCell(element: FocusedElement): void {
+		if (this._focusedByte?.key === element.key) {
+			(getDataCellElement(element) as HTMLElement | null)?.focus({ preventScroll: true });
+		} else {
+			this.focusedElement = element;
+		}
 	}
 
 	/**
 	 * Emitter that fires with the new focused byte.
 	 */
 	public readonly onDidChangeAnyFocus = this.focusChangeGenericHandler.addListener;
+
+	/**
+	 * Emitter that fires with the new {@link inspectedSelection}.
+	 */
+	public readonly onDidChangeInspectedSelection = this.inspectedSelectionEmitter.addListener;
+
+	/**
+	 * The selection that the data inspector decodes, if the selection is a
+	 * single run of several bytes. Otherwise, it decodes from the focused byte.
+	 */
+	public get inspectedSelection(): Range | undefined {
+		return this._inspectedSelection;
+	}
 
 	/**
 	 * Emitter that fires with a byte whose column should be scrolled into view.
@@ -183,20 +281,23 @@ export class DisplayContext {
 			return;
 		}
 
-		if (this._focusedByte !== undefined) {
-			this.focusChangeHandlers.get(this._focusedByte.key)?.(false);
-		}
-
+		const previous = this._focusedByte;
+		const previousTabStop = this._tabStop;
 		this._focusedByte = element;
+		if (element !== undefined) {
+			this._tabStop = element;
+		}
+		this.notifyCellFocus(previous);
+		this.notifyCellFocus(previousTabStop);
+		this.notifyCellFocus(element);
+		this.updateIsTabStopRendered();
 		this.focusChangeEmitter.emit(element);
 
 		if (this._focusedByte !== undefined) {
-			this.focusChangeHandlers.get(this._focusedByte.key)?.(true);
 			this.focusChangeGenericHandler.emit(element?.byte);
-			messageHandler.sendEvent({
-				type: MessageType.SetInspectByte,
-				offset: this._focusedByte.byte,
-			});
+			if (!this._inspectedSelection) {
+				this.publishInspected();
+			}
 		}
 	}
 
@@ -285,6 +386,10 @@ export class DisplayContext {
 			});
 		});
 
+		this._inspectedSelection = getInspectedSelection(
+			this.getSelectionRanges(),
+			store.get(displayOffsets),
+		);
 		this.selectionChangeEmitter.addListener(() => this.publishSelections());
 		this.hoverChangeEmitter.addListener(() => {
 			// publishes the new hovered byte
@@ -296,13 +401,12 @@ export class DisplayContext {
 
 		// The focused byte is kept while the webview doesn't have focus (#575),
 		// but show it as unfocused, and focus it again once the webview does.
-		const setFocusedElementState = (isFocused: boolean) => {
-			if (this._focusedByte !== undefined) {
-				this.focusChangeHandlers.get(this._focusedByte.key)?.(isFocused);
-			}
+		const setIsWindowBlurred = (isBlurred: boolean) => {
+			this.isWindowBlurred = isBlurred;
+			this.notifyCellFocus(this._focusedByte);
 		};
-		window.addEventListener("blur", () => setFocusedElementState(false));
-		window.addEventListener("focus", () => setFocusedElementState(true));
+		window.addEventListener("blur", () => setIsWindowBlurred(true));
+		window.addEventListener("focus", () => setIsWindowBlurred(false));
 	}
 
 	/**
@@ -326,12 +430,42 @@ export class DisplayContext {
 		return selected;
 	}
 
-	private publishSelections() {
-		// Count the bytes of the file, not the padding in the diff view.
+	/** Tells the extension host which bytes the sidebar data inspector decodes. */
+	private publishInspected() {
+		const selection = this._inspectedSelection;
+		if (selection) {
+			messageHandler.sendEvent({
+				type: MessageType.SetInspectByte,
+				offset: selection.start,
+				end: selection.end,
+			});
+		} else if (this._focusedByte) {
+			messageHandler.sendEvent({
+				type: MessageType.SetInspectByte,
+				offset: this._focusedByte.byte,
+			});
+		}
+	}
+
+	/** Gets the number of selected bytes of the file, not counting padding in the diff view. */
+	public getSelectedByteCount(): number {
 		const map = store.get(displayOffsets);
 		let selected = 0;
 		for (const range of this.getSelectionRanges()) {
 			selected += map.toFile(range.end) - map.toFile(range.start);
+		}
+		return selected;
+	}
+
+	private publishSelections() {
+		const selected = this.getSelectedByteCount();
+
+		const inspected = getInspectedSelection(this.getSelectionRanges(), store.get(displayOffsets));
+		const prev = this._inspectedSelection;
+		if (inspected?.start !== prev?.start || inspected?.end !== prev?.end) {
+			this._inspectedSelection = inspected;
+			this.inspectedSelectionEmitter.emit(inspected);
+			this.publishInspected();
 		}
 
 		setWebviewState(
@@ -451,19 +585,20 @@ export const useIsHovered = (element: FocusedElement): boolean => {
 	return hovered;
 };
 
-/** Hook that returns whether the given byte is hovered */
-export const useIsFocused = (element: FocusedElement): boolean => {
+/** Hook that returns the {@link CellFocus} of the given cell */
+export const useCellFocus = (element: FocusedElement): CellFocus => {
 	const ctx = useDisplayContext();
 
-	const [focused, setIsFocused] = useState(false);
+	const [focus, setFocus] = useState(CellFocus.None);
 
 	useEffect(() => {
-		setIsFocused(ctx.focusedElement?.key === element.key);
-		const disposable = ctx.onDidChangeFocus(element, setIsFocused);
+		const update = () => setFocus(ctx.getCellFocus(element));
+		update();
+		const disposable = ctx.onDidChangeCellFocus(element, update);
 		return () => disposable.dispose();
 	}, [element.key]);
 
-	return focused;
+	return focus;
 };
 
 /** Hook that returns whether the given byte is unsaved */

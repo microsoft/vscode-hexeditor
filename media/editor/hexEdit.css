@@ -21,3 +21,11 @@
 	padding: 0;
 	overflow: hidden;
 }
+
+/* Native controls in popups and the Data Inspector use the theme's focus color, like VS Code's. */
+:global(input[type="checkbox"]:focus-visible),
+:global(input[type="radio"]:focus-visible),
+:global(a[role="button"]:focus-visible) {
+	outline: 1px solid var(--vscode-focusBorder);
+	outline-offset: 1px;
+}

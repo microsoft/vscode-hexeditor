@@ -66,16 +66,35 @@ export const enum InspectorLocation {
 /** Most bytes per row, matching the maximum of the `hexeditor.columnWidth` setting. */
 export const maxColumnWidth = 512;
 
+/** How bytes are colored by their value, from the `hexeditor.byteColors` setting. */
+export const enum ByteColors {
+	None = "none",
+	DimZeros = "dimZeros",
+	Categories = "categories",
+	Rainbow = "rainbow",
+}
+
+/** Sizes bytes can be grouped in, matching the values of the `hexeditor.bytesPerGroup` setting. */
+export const bytesPerGroupChoices: readonly number[] = [1, 2, 4, 8, 16];
+
 export interface IEditorSettings {
 	copyType: CopyFormat;
 	showDecodedText: boolean;
 	columnWidth: number;
+	/** Number of bytes shown together, with a gap between each group. */
+	bytesPerGroup: number;
 	inspectorType: InspectorLocation;
 	defaultEndianness: Endianness;
+	byteColors: ByteColors;
+	renderControlCharacters: boolean;
+	/** Encoding of the decoded text, one of `decodedTextEncodings` in media/editor/decodedText.ts. */
+	decodedTextEncoding: string;
 }
 
 export interface ICodeSettings {
 	scrollBeyondLastLine: boolean;
+	/** VS Code's `editor.accessibilitySupport` setting. */
+	accessibilitySupport?: "auto" | "on" | "off";
 }
 
 export interface ReadyResponseMessage {
@@ -134,12 +153,20 @@ export interface ReloadMessage {
 	type: MessageType.ReloadFromDisk;
 }
 
+/** Why the extension host changed the edits, so the webview can tell screen reader users. */
+export const enum SetEditsReason {
+	Undo = "undo",
+	Redo = "redo",
+	Paste = "paste",
+}
+
 /** Sets the edits that should be applied to the document */
 export interface SetEditsMessage {
 	type: MessageType.SetEdits;
 	edits: ISerializedEdits;
 	replaceFileSize?: number | null;
 	appendOnly?: boolean;
+	reason?: SetEditsReason;
 }
 
 /** Sets the displayed offset. */
@@ -199,6 +226,7 @@ export const enum CopyFormat {
 	Java = "Java",
 	JSON = "JSON",
 	Base64 = "Base64",
+	HexDump = "Hex Dump",
 }
 
 export interface TriggerCopyAsMessage {
@@ -271,6 +299,11 @@ export interface SetInspectByteMessage {
 	type: MessageType.SetInspectByte;
 	/** Undefined if the focused cell isn't a byte of the file, such as padding in the diff view. */
 	offset: number | undefined;
+	/**
+	 * If set, the selected bytes from `offset` to `end` are inspected, rather
+	 * than the bytes from the focused byte at `offset`.
+	 */
+	end?: number;
 }
 
 /** Number of bytes the data inspectors read, enough for the widest inspected type (GUID). */
@@ -306,8 +339,10 @@ export interface RequestPasteMessage {
 	type: MessageType.RequestPaste;
 	offset: number;
 	text: string;
-	/** The bytes the paste popup starts out decoding the text to, where it's pasted. */
-	data: Uint8Array;
+	/** Whether the text is pasted into the decoded text, which the paste popup decodes it for. */
+	intoDecodedText: boolean;
+	/** The copy format, which the paste popup also decodes the text for. */
+	copyType: CopyFormat;
 	mode: PasteMode;
 }
 

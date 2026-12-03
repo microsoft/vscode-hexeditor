@@ -72,6 +72,18 @@
             "maximum": 512,
             "description": "%hexeditor.columnWidth%"
           },
+          "hexeditor.bytesPerGroup": {
+            "type": "integer",
+            "enum": [
+              1,
+              2,
+              4,
+              8,
+              16
+            ],
+            "default": 1,
+            "description": "%hexeditor.bytesPerGroup%"
+          },
           "hexeditor.copyType": {
             "type": "string",
             "enum": [
@@ -83,7 +95,20 @@
               "Go",
               "Java",
               "JSON",
-              "Base64"
+              "Base64",
+              "Hex Dump"
+            ],
+            "enumDescriptions": [
+              "%hexeditor.copyType.hexOctets%",
+              "%hexeditor.copyType.hex%",
+              "%hexeditor.copyType.literal%",
+              "%hexeditor.copyType.utf8%",
+              "%hexeditor.copyType.c%",
+              "%hexeditor.copyType.go%",
+              "%hexeditor.copyType.java%",
+              "%hexeditor.copyType.json%",
+              "%hexeditor.copyType.base64%",
+              "%hexeditor.copyType.hexDump%"
             ],
             "default": "Hex Octets",
             "description": "%hexeditor.copyType%"
@@ -96,7 +121,22 @@
           "hexeditor.showOpenFileButton": {
             "type": "boolean",
             "default": false,
-            "description": "%hexeditor.showOpenFileButton%"
+            "markdownDescription": "%hexeditor.showOpenFileButton%"
+          },
+          "hexeditor.showOpenFileButtonForExtensions": {
+            "type": "object",
+            "default": {},
+            "propertyNames": {
+              "pattern": "^\\.[^.]+$",
+              "patternErrorMessage": "%hexeditor.showOpenFileButtonForExtensions.pattern%"
+            },
+            "additionalProperties": {
+              "type": "boolean",
+              "enum": [
+                true
+              ]
+            },
+            "markdownDescription": "%hexeditor.showOpenFileButtonForExtensions%"
           },
           "hexeditor.defaultEditMode": {
             "type": "string",
@@ -110,6 +150,135 @@
             ],
             "default": "insert",
             "description": "%hexeditor.defaultEditMode%"
+          },
+          "hexeditor.byteColors": {
+            "type": "string",
+            "enum": [
+              "none",
+              "dimZeros",
+              "categories",
+              "rainbow"
+            ],
+            "markdownEnumDescriptions": [
+              "%hexeditor.byteColors.none%",
+              "%hexeditor.byteColors.dimZeros%",
+              "%hexeditor.byteColors.categories%",
+              "%hexeditor.byteColors.rainbow%"
+            ],
+            "default": "none",
+            "markdownDescription": "%hexeditor.byteColors%"
+          },
+          "hexeditor.renderControlCharacters": {
+            "type": "boolean",
+            "default": false,
+            "markdownDescription": "%hexeditor.renderControlCharacters%"
+          },
+          "hexeditor.decodedTextEncoding": {
+            "type": "string",
+            "enum": [
+              "ascii",
+              "utf-8",
+              "utf-16le",
+              "utf-16be",
+              "windows-1252",
+              "iso-8859-1",
+              "iso-8859-15",
+              "macintosh",
+              "ibm437",
+              "windows-1250",
+              "iso-8859-2",
+              "windows-1251",
+              "koi8-r",
+              "koi8-u",
+              "ibm866",
+              "windows-1253",
+              "iso-8859-7",
+              "windows-1254",
+              "windows-1255",
+              "windows-1256",
+              "windows-1257",
+              "windows-1258",
+              "windows-874",
+              "shift_jis",
+              "euc-jp",
+              "gb18030",
+              "big5",
+              "euc-kr",
+              "ibm037",
+              "ibm500",
+              "ibm1047",
+              "ibm1140"
+            ],
+            "enumItemLabels": [
+              "ASCII",
+              "UTF-8",
+              "UTF-16 LE",
+              "UTF-16 BE",
+              "Windows-1252",
+              "ISO-8859-1",
+              "ISO-8859-15",
+              "Mac Roman",
+              "IBM437 (DOS)",
+              "Windows-1250",
+              "ISO-8859-2",
+              "Windows-1251",
+              "KOI8-R",
+              "KOI8-U",
+              "IBM866",
+              "Windows-1253",
+              "ISO-8859-7",
+              "Windows-1254",
+              "Windows-1255",
+              "Windows-1256",
+              "Windows-1257",
+              "Windows-1258",
+              "Windows-874",
+              "Shift_JIS",
+              "EUC-JP",
+              "GB18030",
+              "Big5",
+              "EUC-KR",
+              "EBCDIC 037",
+              "EBCDIC 500",
+              "EBCDIC 1047",
+              "EBCDIC 1140"
+            ],
+            "enumDescriptions": [
+              "%hexeditor.decodedTextEncoding.ascii%",
+              "%hexeditor.decodedTextEncoding.utf-8%",
+              "%hexeditor.decodedTextEncoding.utf-16le%",
+              "%hexeditor.decodedTextEncoding.utf-16be%",
+              "%hexeditor.decodedTextEncoding.windows-1252%",
+              "%hexeditor.decodedTextEncoding.iso-8859-1%",
+              "%hexeditor.decodedTextEncoding.iso-8859-15%",
+              "%hexeditor.decodedTextEncoding.macintosh%",
+              "%hexeditor.decodedTextEncoding.ibm437%",
+              "%hexeditor.decodedTextEncoding.windows-1250%",
+              "%hexeditor.decodedTextEncoding.iso-8859-2%",
+              "%hexeditor.decodedTextEncoding.windows-1251%",
+              "%hexeditor.decodedTextEncoding.koi8-r%",
+              "%hexeditor.decodedTextEncoding.koi8-u%",
+              "%hexeditor.decodedTextEncoding.ibm866%",
+              "%hexeditor.decodedTextEncoding.windows-1253%",
+              "%hexeditor.decodedTextEncoding.iso-8859-7%",
+              "%hexeditor.decodedTextEncoding.windows-1254%",
+              "%hexeditor.decodedTextEncoding.windows-1255%",
+              "%hexeditor.decodedTextEncoding.windows-1256%",
+              "%hexeditor.decodedTextEncoding.windows-1257%",
+              "%hexeditor.decodedTextEncoding.windows-1258%",
+              "%hexeditor.decodedTextEncoding.windows-874%",
+              "%hexeditor.decodedTextEncoding.shift_jis%",
+              "%hexeditor.decodedTextEncoding.euc-jp%",
+              "%hexeditor.decodedTextEncoding.gb18030%",
+              "%hexeditor.decodedTextEncoding.big5%",
+              "%hexeditor.decodedTextEncoding.euc-kr%",
+              "%hexeditor.decodedTextEncoding.ibm037%",
+              "%hexeditor.decodedTextEncoding.ibm500%",
+              "%hexeditor.decodedTextEncoding.ibm1047%",
+              "%hexeditor.decodedTextEncoding.ibm1140%"
+            ],
+            "default": "ascii",
+            "markdownDescription": "%hexeditor.decodedTextEncoding%"
           }
         }
       }
@@ -140,6 +309,17 @@
         "category": "%name%",
         "title": "%hexEditor.openFile%",
         "icon": "$(file-binary)"
+      },
+      {
+        "command": "hexEditor.openInHexEditor",
+        "category": "%name%",
+        "title": "%hexEditor.openInHexEditor%"
+      },
+      {
+        "command": "hexEditor.reopenWithTextEditor",
+        "category": "%name%",
+        "title": "%hexEditor.reopenWithTextEditor%",
+        "icon": "$(go-to-file)"
       },
       {
         "command": "hexEditor.goToOffset",
@@ -248,13 +428,26 @@
         {
           "command": "hexEditor.compareSelected",
           "when": "false"
+        },
+        {
+          "command": "hexEditor.openInHexEditor",
+          "when": "false"
+        },
+        {
+          "command": "hexEditor.reopenWithTextEditor",
+          "when": "activeCustomEditorId == hexEditor.hexedit && resourceScheme != vscode-debug-memory && resourceScheme != hexdiff"
         }
       ],
       "editor/title": [
         {
           "command": "hexEditor.openFile",
           "group": "navigation@1",
-          "when": "activeEditor && config.hexeditor.showOpenFileButton"
+          "when": "activeEditor && activeCustomEditorId != hexEditor.hexedit && resourceScheme != hexdiff && (config.hexeditor.showOpenFileButton || resourceExtname in config.hexeditor.showOpenFileButtonForExtensions)"
+        },
+        {
+          "command": "hexEditor.reopenWithTextEditor",
+          "group": "navigation@1",
+          "when": "activeCustomEditorId == hexEditor.hexedit && resourceScheme != vscode-debug-memory && resourceScheme != hexdiff"
         },
         {
           "command": "hexEditor.goToPreviousDifference",
@@ -285,6 +478,11 @@
         }
       ],
       "explorer/context": [
+        {
+          "command": "hexEditor.openInHexEditor",
+          "group": "navigation@19",
+          "when": "!explorerResourceIsFolder"
+        },
         {
           "command": "hexEditor.compareSelected",
           "group": "3_compare@30",

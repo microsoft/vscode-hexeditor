@@ -3,9 +3,6 @@
 
 import { useAtomValue } from "jotai";
 import React, { useCallback, useMemo, useState } from "react";
-import { MessageType, PasteMode } from "../../shared/protocol";
-import _style from "./copyPaste.css";
-import { useUniqueId } from "./hooks";
 import {
 	canDecodePaste,
 	decodePaste,
@@ -13,7 +10,10 @@ import {
 	PasteEncoding,
 	pasteEncodingLabel,
 	pasteEncodings,
-} from "./pasteEncoding";
+} from "../../shared/pasteEncoding";
+import { MessageType, PasteMode } from "../../shared/protocol";
+import _style from "./copyPaste.css";
+import { useUniqueId } from "./hooks";
 import { copyType as copyTypeAtom, messageHandler } from "./state";
 import { strings } from "./strings";
 import { throwOnUndefinedAccessInDev } from "./util";
@@ -108,6 +108,8 @@ export const PastePopup: React.FC<{
 	}, [context, encoding]);
 
 	const decodedValid = decoded instanceof Uint8Array;
+	const encodingLabelId = useUniqueId("paste-encoding-");
+	const modeLabelId = useUniqueId("paste-mode-");
 
 	const doReplace = useCallback(() => {
 		if (decoded instanceof Uint8Array && context) {
@@ -122,9 +124,14 @@ export const PastePopup: React.FC<{
 	}, [decoded, mode, hide, context?.offset]);
 
 	return (
-		<VsWidgetPopover anchor={context?.target || null} hide={hide} visible={!!context}>
-			<div className={style.radioList}>
-				<span>{strings.pasteAs}:</span>
+		<VsWidgetPopover
+			anchor={context?.target || null}
+			hide={hide}
+			visible={!!context}
+			aria-label={strings.pasteAs}
+		>
+			<div className={style.radioList} role="radiogroup" aria-labelledby={encodingLabelId}>
+				<span id={encodingLabelId}>{strings.pasteAs}:</span>
 				{pasteEncodings.map(e => (
 					<EncodingOption
 						key={e}
@@ -135,8 +142,8 @@ export const PastePopup: React.FC<{
 					/>
 				))}
 			</div>
-			<div className={style.radioList}>
-				<span>{strings.pasteMode}:</span>
+			<div className={style.radioList} role="radiogroup" aria-labelledby={modeLabelId}>
+				<span id={modeLabelId}>{strings.pasteMode}:</span>
 				<InsertionOption
 					label={strings.replace}
 					checked={mode == PasteMode.Replace}

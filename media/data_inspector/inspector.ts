@@ -11,6 +11,8 @@ import {
 declare const acquireVsCodeApi: any;
 export const vscode = acquireVsCodeApi();
 let currentByteData: ArrayBuffer;
+/** Number of selected bytes that are inspected, if inspecting a selection. */
+let currentSelected: number | undefined;
 
 // Self executing anonymous function
 // This is the main entry point
@@ -22,9 +24,11 @@ let currentByteData: ArrayBuffer;
 		switch (e.data.method) {
 			case "update":
 				currentByteData = e.data.data;
+				currentSelected = e.data.selected;
 				populateDataInspector(
 					currentByteData,
 					(document.getElementById("endianness") as HTMLSelectElement).value === "little",
+					currentSelected,
 				);
 				return;
 			case "clear":
@@ -41,4 +45,4 @@ let currentByteData: ArrayBuffer;
 // Bind an event listener to detect when the user changes the endinaness
 document
 	.getElementById("endianness")
-	?.addEventListener("change", () => changeEndianness(currentByteData));
+	?.addEventListener("change", () => changeEndianness(currentByteData, currentSelected));

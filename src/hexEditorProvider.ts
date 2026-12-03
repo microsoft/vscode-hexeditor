@@ -8,7 +8,9 @@ import {
 	HexDocumentEditOp,
 	HexDocumentEditReference,
 } from "../shared/hexDocumentModel";
+import { decodePasteByDefault } from "../shared/pasteEncoding";
 import {
+	ByteColors,
 	CopyFormat,
 	dataInspectorLookahead,
 	Endianness,
@@ -20,10 +22,11 @@ import {
 	MessageHandler,
 	MessageType,
 	PasteMode,
+	SetEditsReason,
 	ToWebviewMessage,
 } from "../shared/protocol";
 import { deserializeEdits, serializeEdits } from "../shared/serialization";
-import { ILocalizedStrings, placeholder1 } from "../shared/strings";
+import { ILocalizedStrings, placeholder1, placeholder2, placeholder3 } from "../shared/strings";
 import { copyAsFormats, getCopiedBytes } from "./copyAs";
 import { DataInspectorView } from "./dataInspectorView";
 import { disposeAll } from "./dispose";
@@ -41,10 +44,14 @@ import {
 
 const defaultEditorSettings: Readonly<IEditorSettings> = {
 	columnWidth: 16,
+	bytesPerGroup: 1,
 	copyType: CopyFormat.HexOctets,
 	showDecodedText: true,
 	defaultEndianness: Endianness.Little,
 	inspectorType: InspectorLocation.Aside,
+	byteColors: ByteColors.None,
+	renderControlCharacters: false,
+	decodedTextEncoding: "ascii",
 };
 
 const editorSettingsKeys = Object.keys(defaultEditorSettings) as readonly (keyof IEditorSettings)[];
@@ -76,7 +83,12 @@ const hasValidOffsets = (message: FromWebviewMessage, pageSize: number): boolean
 				isByteCount(message.offset) && isByteCount(message.bytes) && message.bytes <= pageSize * 2
 			);
 		case MessageType.SetInspectByte:
-			return message.offset === undefined || isByteCount(message.offset);
+			return (
+				message.offset === undefined ||
+				(message.end === undefined
+					? isByteCount(message.offset)
+					: isByteRange(message.offset, message.end))
+			);
 		case MessageType.DoPaste:
 		case MessageType.RequestPaste:
 			return isByteCount(message.offset);
@@ -111,7 +123,7 @@ const reportError = (document: HexDocument, error: unknown) => {
 };
 
 /** Finds the tabs of hex editors for the resource. */
-const findTabs = (uri: vscode.Uri) =>
+export const findTabs = (uri: vscode.Uri) =>
 	vscode.window.tabGroups.all
 		.flatMap(group => group.tabs)
 		.filter(
@@ -414,6 +426,7 @@ export class HexEditorProvider implements vscode.CustomEditorProvider<HexDocumen
 			cancelSearch: vscode.l10n.t("Cancel Search"),
 			previousMatch: vscode.l10n.t("Previous Match"),
 			nextMatch: vscode.l10n.t("Next Match"),
+			historyHint: vscode.l10n.t("{0} (⇅ for history)", placeholder1),
 			closeWidget: vscode.l10n.t("Close Widget (Esc)"),
 			replaceAllMatches: vscode.l10n.t("Replace All Matches"),
 			replaceSelectedMatch: vscode.l10n.t("Replace Selected Match"),
@@ -427,9 +440,49 @@ export class HexEditorProvider implements vscode.CustomEditorProvider<HexDocumen
 			openSettings: vscode.l10n.t("Open Settings"),
 			showDecodedText: vscode.l10n.t("Show Decoded Text"),
 			bytesPerRow: vscode.l10n.t("Bytes per row"),
+			byteColors: vscode.l10n.t("Byte colors"),
+			byteColorsNone: vscode.l10n.t("None"),
+			byteColorsDimZeros: vscode.l10n.t("Dim zeros"),
+			byteColorsCategories: vscode.l10n.t("Categories"),
+			byteColorsRainbow: vscode.l10n.t("Rainbow"),
+			renderControlCharacters: vscode.l10n.t("Render control characters"),
+			decodedTextEncoding: vscode.l10n.t("Decoded text encoding"),
+			bytesPerGroup: vscode.l10n.t("Bytes per group"),
 			close: vscode.l10n.t("Close"),
 			dataInspector: vscode.l10n.t("Data Inspector"),
 			endOfFile: vscode.l10n.t("End of File"),
+			bytesSelected: vscode.l10n.t("{0} bytes selected", placeholder1),
+			hexEditor: vscode.l10n.t("Hex Editor"),
+			insertMode: vscode.l10n.t("Insert mode"),
+			replaceMode: vscode.l10n.t("Replace mode"),
+			readonlyMode: vscode.l10n.t("Read-only"),
+			byteCellLabel: vscode.l10n.t("{0}, offset {1}", placeholder1, placeholder2),
+			appendCellLabel: vscode.l10n.t("End of file, offset {0}", placeholder1),
+			paddingCellLabel: vscode.l10n.t("Padding"),
+			insertedCellLabel: vscode.l10n.t("{0}, inserted", placeholder1),
+			removedCellLabel: vscode.l10n.t("{0}, removed", placeholder1),
+			spaceCharacter: vscode.l10n.t("space"),
+			nonPrintableCharacter: vscode.l10n.t("non-printable"),
+			oneByte: vscode.l10n.t("1 byte"),
+			byteCount: vscode.l10n.t("{0} bytes", placeholder1),
+			announceFirstDigit: vscode.l10n.t("{0}, type the second digit", placeholder1),
+			announceInserted: vscode.l10n.t("Inserted {0}", placeholder1),
+			announceReplaced: vscode.l10n.t("Replaced {0} with {1}", placeholder1, placeholder2),
+			announceDeleted: vscode.l10n.t("Deleted {0}", placeholder1),
+			announceCut: vscode.l10n.t("Cut {0}", placeholder1),
+			announcePasted: vscode.l10n.t("Pasted {0} at offset {1}", placeholder1, placeholder2),
+			announceUndo: vscode.l10n.t("Undo at offset {0}", placeholder1),
+			announceRedo: vscode.l10n.t("Redo at offset {0}", placeholder1),
+			announceSelected: vscode.l10n.t("{0} selected", placeholder1),
+			announceMatch: vscode.l10n.t(
+				"{0} of {1}, offset {2}",
+				placeholder1,
+				placeholder2,
+				placeholder3,
+			),
+			matchPosition: vscode.l10n.t("{0} of {1}", placeholder1, placeholder2),
+			findReplace: vscode.l10n.t("Find / Replace"),
+			settings: vscode.l10n.t("Settings"),
 		};
 
 		return /* html */ `
@@ -461,6 +514,10 @@ export class HexEditorProvider implements vscode.CustomEditorProvider<HexDocumen
 		const editorConfig = vscode.workspace.getConfiguration("editor");
 		return {
 			scrollBeyondLastLine: editorConfig.get("scrollBeyondLastLine", true),
+			accessibilitySupport: editorConfig.get<ICodeSettings["accessibilitySupport"]>(
+				"accessibilitySupport",
+				"auto",
+			),
 		};
 	}
 
@@ -565,27 +622,33 @@ export class HexEditorProvider implements vscode.CustomEditorProvider<HexDocumen
 				// asking if the text decodes by default to the bytes that were copied,
 				// which pastes the same bytes wherever the text came from.
 				const copied = getCopiedBytes(message.text);
-				const { data } = message;
-				if (copied?.length !== data.length || !copied.every((b, i) => b === data[i])) {
+				const data =
+					copied && decodePasteByDefault(message.text, message.intoDecodedText, message.copyType);
+				if (!data || copied.length !== data.length || !copied.every((b, i) => b === data[i])) {
 					return { type: MessageType.PasteResult, pasted: false };
 				}
 				// Bytes can't be inserted into fixed-size documents such as debug memory.
 				const mode = document.supportsLengthChanges ? message.mode : PasteMode.Replace;
-				await this.paste(messaging, document, message.offset, message.data, mode);
+				await this.paste(messaging, document, message.offset, data, mode);
 				return { type: MessageType.PasteResult, pasted: true };
 			}
 			case MessageType.DoCopy: {
+				// Keep the clipboard if no bytes are selected, such as only padding in the diff view.
+				if (!message.selections.some(([from, to]) => to > from)) {
+					return;
+				}
+
 				// The selection is in offsets of the edited document, so copy what the editor shows.
+				const selections = message.selections.sort((a, b) => a[0] - b[0]);
 				const parts = await Promise.all(
-					message.selections
-						.sort((a, b) => a[0] - b[0])
-						.map(s => document.readBufferWithEdits(s[0], s[1] - s[0])),
+					selections.map(s => document.readBufferWithEdits(s[0], s[1] - s[0])),
 				);
 				const flatParts = flattenBuffers(parts);
+				const ranges = parts.map((p, i) => ({ offset: selections[i][0], length: p.length }));
 
 				const filenameWoutExt = getBaseName(document.uri.path);
 
-				await copyAsFormats[message.format](flatParts, filenameWoutExt);
+				await copyAsFormats[message.format](flatParts, filenameWoutExt, ranges);
 
 				return;
 			}
@@ -603,12 +666,12 @@ export class HexEditorProvider implements vscode.CustomEditorProvider<HexDocumen
 				if (message.copyFormat !== undefined) {
 					const inOrder = bytes
 						.map((data, i) => ({ data, start: deletes[i].start }))
-						.sort((a, b) => a.start - b.start)
-						.map(d => d.data);
+						.sort((a, b) => a.start - b.start);
 					try {
 						await copyAsFormats[message.copyFormat](
-							flattenBuffers(inOrder),
+							flattenBuffers(inOrder.map(d => d.data)),
 							getBaseName(document.uri.path),
+							inOrder.map(d => ({ offset: d.start, length: d.data.length })),
 						);
 					} catch (e) {
 						// Keep the bytes if they couldn't be copied, so a failed cut doesn't lose them.
@@ -663,11 +726,17 @@ export class HexEditorProvider implements vscode.CustomEditorProvider<HexDocumen
 					this._dataInspectorView.handleEditorMessage({ method: "clear" });
 					break;
 				}
+				// A selection is decoded from its bytes only, so types wider than it aren't shown.
+				const selected = message.end === undefined ? undefined : message.end - message.offset;
 				this._dataInspectorView.handleEditorMessage({
 					method: "update",
 					data: getCorrectArrayBuffer(
-						await document.readBufferWithEdits(message.offset, dataInspectorLookahead),
+						await document.readBufferWithEdits(
+							message.offset,
+							Math.min(selected ?? dataInspectorLookahead, dataInspectorLookahead),
+						),
 					),
+					selected,
 				});
 				break;
 			case MessageType.UpdateEditorSettings:
@@ -704,7 +773,11 @@ export class HexEditorProvider implements vscode.CustomEditorProvider<HexDocumen
 				? document.insert(offset, data)
 				: await document.replace(offset, data),
 		);
-		messaging.sendEvent({ type: MessageType.SetEdits, edits: serializeEdits(document.edits) });
+		messaging.sendEvent({
+			type: MessageType.SetEdits,
+			edits: serializeEdits(document.edits),
+			reason: SetEditsReason.Paste,
+		});
 	}
 
 	private publishEdit(
@@ -715,9 +788,17 @@ export class HexEditorProvider implements vscode.CustomEditorProvider<HexDocumen
 		this._onDidChangeCustomDocument.fire({
 			document,
 			undo: () =>
-				messaging.sendEvent({ type: MessageType.SetEdits, edits: serializeEdits(ref.undo()) }),
+				messaging.sendEvent({
+					type: MessageType.SetEdits,
+					edits: serializeEdits(ref.undo()),
+					reason: SetEditsReason.Undo,
+				}),
 			redo: () =>
-				messaging.sendEvent({ type: MessageType.SetEdits, edits: serializeEdits(ref.redo()) }),
+				messaging.sendEvent({
+					type: MessageType.SetEdits,
+					edits: serializeEdits(ref.redo()),
+					reason: SetEditsReason.Redo,
+				}),
 		});
 	}
 }

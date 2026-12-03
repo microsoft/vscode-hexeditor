@@ -10,7 +10,7 @@ import { DataInspectorView } from "./dataInspectorView";
 import { goToDifference } from "./diffNavigation";
 import { showGoToOffset } from "./goToOffset";
 import { HexDiffFSProvider } from "./hexDiffFS";
-import { HexEditorProvider } from "./hexEditorProvider";
+import { findTabs, HexEditorProvider } from "./hexEditorProvider";
 import { HexEditorRegistry } from "./hexEditorRegistry";
 import { prepareLazyInitDiffWorker } from "./initWorker";
 import { goToNonZeroByte } from "./nonZeroByte";
@@ -28,16 +28,45 @@ function readConfigFromPackageJson(extension: vscode.Extension<any>): {
 	};
 }
 
-function reopenWithHexEditor() {
-	const activeTabInput = vscode.window.tabGroups.activeTabGroup.activeTab?.input as
-		{ uri?: unknown } | undefined;
-	return openWithHexEditor(activeTabInput?.uri);
+/**
+ * Opens the given resource, or else the active editor's file, in the hex
+ * editor. Editor title menus pass the resource of their editor.
+ */
+function reopenWithHexEditor(resource?: unknown) {
+	if (!(resource instanceof vscode.Uri)) {
+		const activeTabInput = vscode.window.tabGroups.activeTabGroup.activeTab?.input as
+			{ uri?: unknown } | undefined;
+		resource = activeTabInput?.uri;
+	}
+	return openWithHexEditor(resource);
 }
 
 function openWithHexEditor(resource: unknown) {
 	if (resource instanceof vscode.Uri) {
 		return vscode.commands.executeCommand("vscode.openWith", resource, "hexEditor.hexedit");
 	}
+}
+
+/**
+ * Replaces the hex editor of the given resource, or else the active hex
+ * editor, with a text editor. Editor title menus pass the resource of their
+ * editor.
+ */
+async function reopenWithTextEditor(resource?: unknown) {
+	const activeTab = vscode.window.tabGroups.activeTabGroup.activeTab;
+	const [tab] =
+		resource instanceof vscode.Uri
+			? findTabs(resource)
+			: activeTab?.input instanceof vscode.TabInputCustom
+				? findTabs(activeTab.input.uri).filter(tab => tab === activeTab)
+				: [];
+	if (!tab) {
+		return;
+	}
+	const { uri } = tab.input as vscode.TabInputCustom;
+	await vscode.commands.executeCommand("vscode.openWith", uri, "default", tab.group.viewColumn);
+	// That opens the text editor next to the hex editor instead of replacing it.
+	await vscode.window.tabGroups.close(tab);
 }
 
 export async function activate(context: vscode.ExtensionContext) {
@@ -57,9 +86,17 @@ export async function activate(context: vscode.ExtensionContext) {
 
 	const telemetryReporter = new TelemetryReporter(configValues.aiKey);
 	context.subscriptions.push(telemetryReporter);
-	const openWithCommand = vscode.commands.registerCommand(
+	const reopenWithCommand = vscode.commands.registerCommand(
 		"hexEditor.openFile",
 		reopenWithHexEditor,
+	);
+	const openWithCommand = vscode.commands.registerCommand(
+		"hexEditor.openInHexEditor",
+		openWithHexEditor,
+	);
+	const reopenWithTextEditorCommand = vscode.commands.registerCommand(
+		"hexEditor.reopenWithTextEditor",
+		reopenWithTextEditor,
 	);
 	const goToOffsetCommand = vscode.commands.registerCommand("hexEditor.goToOffset", () => {
 		const first = registry.activeMessaging[Symbol.iterator]().next();
@@ -151,7 +188,9 @@ export async function activate(context: vscode.ExtensionContext) {
 	context.subscriptions.push(selectBetweenOffsetsCommand);
 	context.subscriptions.push(copyAsCommand);
 	context.subscriptions.push(switchEditModeCommand);
+	context.subscriptions.push(reopenWithCommand);
 	context.subscriptions.push(openWithCommand);
+	context.subscriptions.push(reopenWithTextEditorCommand);
 	context.subscriptions.push(copyOffsetAsDec, copyOffsetAsHex);
 	context.subscriptions.push(goToNextNonZeroByteCommand, goToPreviousNonZeroByteCommand);
 	context.subscriptions.push(goToNextDifferenceCommand, goToPreviousDifferenceCommand);

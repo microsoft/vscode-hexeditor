@@ -161,6 +161,10 @@ describe("diff", () => {
 				type: MessageType.SetInspectByte,
 				offset: undefined,
 			});
+			// A selection maps as a range, from its first byte of the file.
+			expect(
+				toFileOffsets({ type: MessageType.SetInspectByte, offset: 3, end: 7 }, map),
+			).to.deep.equal({ type: MessageType.SetInspectByte, offset: 2, end: 5 });
 			expect(toFileOffsets({ type: MessageType.SetHoveredByte, hovered: 8 }, map)).to.deep.equal({
 				type: MessageType.SetHoveredByte,
 				hovered: 5,

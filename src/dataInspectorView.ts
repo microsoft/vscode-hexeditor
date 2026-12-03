@@ -3,7 +3,7 @@
 
 import * as vscode from "vscode";
 import { InspectorLocation } from "../shared/protocol";
-import { IDataInspectorStrings } from "../shared/strings";
+import { IDataInspectorStrings, placeholder1 } from "../shared/strings";
 import { Disposable } from "./dispose";
 import { HexEditorRegistry } from "./hexEditorRegistry";
 import { randomString, toInlineScriptJson } from "./util";
@@ -112,6 +112,7 @@ export class DataInspectorView extends Disposable implements vscode.WebviewViewP
 		const nonce = randomString();
 		const strings: IDataInspectorStrings = {
 			endOfFile: vscode.l10n.t("End of File"),
+			bytesSelected: vscode.l10n.t("{0} bytes selected", placeholder1),
 		};
 		return `<!DOCTYPE html>
             <html lang="en">
