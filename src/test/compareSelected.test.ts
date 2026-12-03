@@ -103,7 +103,9 @@ describe("Compare Selected", function () {
 		});
 	}
 
-	describe("with differences", () => {
+	describe("with differences", function () {
+		// Opening both sides and computing their differences can be slow on CI.
+		this.timeout(60_000);
 		const insertAt = 0x8000;
 		const deleteAt = 0xc000;
 
@@ -137,15 +139,15 @@ describe("Compare Selected", function () {
 				await waitFor(() => {
 					messagingFor(doc).sendEvent({ type: MessageType.SetFocusedByte, offset: 1 });
 					return doc.selectionState.focused === 1;
-				});
+				}, 25_000);
 			}
 			return { original, modified };
 		};
 
 		const messagingFor = (doc: HexDocument) => [...registry.getMessaging(doc)][0];
 
-		const waitFor = async (predicate: () => boolean) => {
-			for (const deadline = Date.now() + 10_000; Date.now() < deadline;) {
+		const waitFor = async (predicate: () => boolean, timeout = 10_000) => {
+			for (const deadline = Date.now() + timeout; Date.now() < deadline;) {
 				if (predicate()) {
 					return;
 				}

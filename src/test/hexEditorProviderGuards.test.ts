@@ -91,6 +91,7 @@ describe("HexEditorProvider guards", () => {
 				type: MessageType.RequestPaste,
 				offset: 0,
 				text: "01 02",
+				data: new Uint8Array([1, 2]),
 				mode: PasteMode.Insert,
 			});
 		} finally {
@@ -122,7 +123,13 @@ describe("HexEditorProvider guards", () => {
 			{ type: MessageType.ReadRangeRequest, offset: 0.5, bytes: 4 },
 			{ type: MessageType.RequestDeletes, deletes: [{ start: 3, end: 1 }] },
 			{ type: MessageType.DoPaste, offset: -1, data: new Uint8Array([9]), mode: PasteMode.Insert },
-			{ type: MessageType.RequestPaste, offset: -1, text: "09", mode: PasteMode.Insert },
+			{
+				type: MessageType.RequestPaste,
+				offset: -1,
+				text: "09",
+				data: new Uint8Array([9]),
+				mode: PasteMode.Insert,
+			},
 			{
 				type: MessageType.MakeEdits,
 				edits: serializeEdits([

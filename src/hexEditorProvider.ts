@@ -559,15 +559,19 @@ export class HexEditorProvider implements vscode.CustomEditorProvider<HexDocumen
 				await this.paste(messaging, document, message.offset, message.data, message.mode);
 				return;
 			case MessageType.RequestPaste: {
-				// Text a hex editor copied is pasted as the bytes it copied, without
-				// asking the user how to decode it (#335).
-				const data = getCopiedBytes(message.text);
-				if (!data) {
+				// Pasting back what a hex editor just copied doesn't ask how to decode
+				// it (#335). Text can't prove where it came from, though: the same text
+				// copied from another app may be meant as other bytes. So only skip
+				// asking if the text decodes by default to the bytes that were copied,
+				// which pastes the same bytes wherever the text came from.
+				const copied = getCopiedBytes(message.text);
+				const { data } = message;
+				if (copied?.length !== data.length || !copied.every((b, i) => b === data[i])) {
 					return { type: MessageType.PasteResult, pasted: false };
 				}
 				// Bytes can't be inserted into fixed-size documents such as debug memory.
 				const mode = document.supportsLengthChanges ? message.mode : PasteMode.Replace;
-				await this.paste(messaging, document, message.offset, data, mode);
+				await this.paste(messaging, document, message.offset, message.data, mode);
 				return { type: MessageType.PasteResult, pasted: true };
 			}
 			case MessageType.DoCopy: {

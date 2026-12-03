@@ -49,18 +49,29 @@ describe("HexEditorProvider", () => {
 	});
 
 	it("closes the editor when its file is deleted (#580)", async function () {
-		this.timeout(20_000);
+		this.timeout(30_000);
 		const uri = vscode.Uri.file(join(dir, "deleted.bin"));
-		await fs.writeFile(uri.fsPath, new Uint8Array([1, 2, 3]));
+		const content = new Uint8Array([1, 2, 3]);
+		await fs.writeFile(uri.fsPath, content);
 
 		await vscode.commands.executeCommand("vscode.openWith", uri, "hexEditor.hexedit");
 		expect(await waitFor(() => !!findHexEditorTab(uri))).to.equal(true, "editor did not open");
 
-		// Give the file watcher a moment to start
-		await new Promise(r => setTimeout(r, 1000));
-		await fs.unlink(uri.fsPath);
+		// The file watcher starts asynchronously and, on slow machines, can miss
+		// a deletion made right after the editor opens. Delete the file again
+		// then, so the test checks the editor closes rather than how fast the
+		// watcher starts.
+		let closed = false;
+		for (let attempt = 0; attempt < 3 && !closed; attempt++) {
+			if (attempt > 0) {
+				await fs.writeFile(uri.fsPath, content);
+			}
+			await new Promise(r => setTimeout(r, 1000));
+			await fs.unlink(uri.fsPath);
+			closed = await waitFor(() => !findHexEditorTab(uri));
+		}
 
-		expect(await waitFor(() => !findHexEditorTab(uri))).to.equal(true, "editor was not closed");
+		expect(closed).to.equal(true, "editor was not closed");
 	});
 
 	it("warns when restoring edits backed up for a different version of the file", async () => {

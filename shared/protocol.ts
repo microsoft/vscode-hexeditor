@@ -299,13 +299,16 @@ export interface PasteMessage {
 }
 
 /**
- * Pastes clipboard text as the bytes a hex editor copied it from, if it did.
- * Answered with a {@link PasteResultMessage}.
+ * Pastes clipboard text without asking how to decode it, if a hex editor just
+ * copied it from the bytes it decodes to by default. Answered with a
+ * {@link PasteResultMessage}.
  */
 export interface RequestPasteMessage {
 	type: MessageType.RequestPaste;
 	offset: number;
 	text: string;
+	/** The bytes the paste popup starts out decoding the text to, where it's pasted. */
+	data: Uint8Array;
 	mode: PasteMode;
 }
 
