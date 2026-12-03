@@ -560,10 +560,11 @@ export class HexEditorProvider implements vscode.CustomEditorProvider<HexDocumen
 				messaging.sendEvent({ type: MessageType.SetEdits, edits: serializeEdits(document.edits) });
 				return;
 			case MessageType.DoCopy: {
+				// The selection is in offsets of the edited document, so copy what the editor shows.
 				const parts = await Promise.all(
 					message.selections
 						.sort((a, b) => a[0] - b[0])
-						.map(s => document.readBuffer(s[0], s[1] - s[0])),
+						.map(s => document.readBufferWithEdits(s[0], s[1] - s[0])),
 				);
 				const flatParts = flattenBuffers(parts);
 

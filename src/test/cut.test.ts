@@ -17,7 +17,7 @@ import { copyAsFormats } from "../copyAs";
 import { HexEditorProvider } from "../hexEditorProvider";
 import { getTestFileAccessor } from "./util";
 
-describe("HexEditorProvider cut and delete", () => {
+describe("HexEditorProvider clipboard and delete", () => {
 	const makeDocument = async (content: number[]) =>
 		new HexDocument(
 			new HexDocumentModel({
@@ -37,13 +37,36 @@ describe("HexEditorProvider cut and delete", () => {
 		>;
 	};
 
-	describe("cut", () => {
-		let previousClipboard: string;
-		before(async () => {
-			previousClipboard = await vscode.env.clipboard.readText();
-		});
-		after(() => vscode.env.clipboard.writeText(previousClipboard));
+	let previousClipboard: string;
+	before(async () => {
+		previousClipboard = await vscode.env.clipboard.readText();
+	});
+	after(() => vscode.env.clipboard.writeText(previousClipboard));
 
+	describe("copy", () => {
+		it("copies the bytes the editor shows, including unsaved edits", async () => {
+			const document = await makeDocument([0, 1, 2, 3]);
+			document.makeEdits([
+				{ op: HexDocumentEditOp.Insert, offset: 0, value: new Uint8Array([0xaa]) },
+				{
+					op: HexDocumentEditOp.Replace,
+					offset: 2,
+					previous: new Uint8Array([1]),
+					value: new Uint8Array([0xff]),
+				},
+			]);
+
+			await sendMessage(document, {
+				type: MessageType.DoCopy,
+				selections: [[0, 5]],
+				format: CopyFormat.Hex,
+			});
+
+			expect(await vscode.env.clipboard.readText()).to.equal("aa00ff0203");
+		});
+	});
+
+	describe("cut", () => {
 		it("copies the deleted bytes, including unsaved edits, before deleting them", async () => {
 			const document = await makeDocument([0, 1, 2, 3, 4, 5, 6, 7]);
 			document.makeEdits([
