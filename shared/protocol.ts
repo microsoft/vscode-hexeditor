@@ -93,6 +93,8 @@ export interface IEditorSettings {
 
 export interface ICodeSettings {
 	scrollBeyondLastLine: boolean;
+	/** VS Code's `editor.accessibilitySupport` setting. */
+	accessibilitySupport?: "auto" | "on" | "off";
 }
 
 export interface ReadyResponseMessage {
@@ -151,12 +153,20 @@ export interface ReloadMessage {
 	type: MessageType.ReloadFromDisk;
 }
 
+/** Why the extension host changed the edits, so the webview can tell screen reader users. */
+export const enum SetEditsReason {
+	Undo = "undo",
+	Redo = "redo",
+	Paste = "paste",
+}
+
 /** Sets the edits that should be applied to the document */
 export interface SetEditsMessage {
 	type: MessageType.SetEdits;
 	edits: ISerializedEdits;
 	replaceFileSize?: number | null;
 	appendOnly?: boolean;
+	reason?: SetEditsReason;
 }
 
 /** Sets the displayed offset. */

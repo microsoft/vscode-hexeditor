@@ -22,10 +22,11 @@ import {
 	MessageHandler,
 	MessageType,
 	PasteMode,
+	SetEditsReason,
 	ToWebviewMessage,
 } from "../shared/protocol";
 import { deserializeEdits, serializeEdits } from "../shared/serialization";
-import { ILocalizedStrings, placeholder1 } from "../shared/strings";
+import { ILocalizedStrings, placeholder1, placeholder2, placeholder3 } from "../shared/strings";
 import { copyAsFormats, getCopiedBytes } from "./copyAs";
 import { DataInspectorView } from "./dataInspectorView";
 import { disposeAll } from "./dispose";
@@ -451,6 +452,37 @@ export class HexEditorProvider implements vscode.CustomEditorProvider<HexDocumen
 			dataInspector: vscode.l10n.t("Data Inspector"),
 			endOfFile: vscode.l10n.t("End of File"),
 			bytesSelected: vscode.l10n.t("{0} bytes selected", placeholder1),
+			hexEditor: vscode.l10n.t("Hex Editor"),
+			insertMode: vscode.l10n.t("Insert mode"),
+			replaceMode: vscode.l10n.t("Replace mode"),
+			readonlyMode: vscode.l10n.t("Read-only"),
+			byteCellLabel: vscode.l10n.t("{0}, offset {1}", placeholder1, placeholder2),
+			appendCellLabel: vscode.l10n.t("End of file, offset {0}", placeholder1),
+			paddingCellLabel: vscode.l10n.t("Padding"),
+			insertedCellLabel: vscode.l10n.t("{0}, inserted", placeholder1),
+			removedCellLabel: vscode.l10n.t("{0}, removed", placeholder1),
+			spaceCharacter: vscode.l10n.t("space"),
+			nonPrintableCharacter: vscode.l10n.t("non-printable"),
+			oneByte: vscode.l10n.t("1 byte"),
+			byteCount: vscode.l10n.t("{0} bytes", placeholder1),
+			announceFirstDigit: vscode.l10n.t("{0}, type the second digit", placeholder1),
+			announceInserted: vscode.l10n.t("Inserted {0}", placeholder1),
+			announceReplaced: vscode.l10n.t("Replaced {0} with {1}", placeholder1, placeholder2),
+			announceDeleted: vscode.l10n.t("Deleted {0}", placeholder1),
+			announceCut: vscode.l10n.t("Cut {0}", placeholder1),
+			announcePasted: vscode.l10n.t("Pasted {0} at offset {1}", placeholder1, placeholder2),
+			announceUndo: vscode.l10n.t("Undo at offset {0}", placeholder1),
+			announceRedo: vscode.l10n.t("Redo at offset {0}", placeholder1),
+			announceSelected: vscode.l10n.t("{0} selected", placeholder1),
+			announceMatch: vscode.l10n.t(
+				"{0} of {1}, offset {2}",
+				placeholder1,
+				placeholder2,
+				placeholder3,
+			),
+			matchPosition: vscode.l10n.t("{0} of {1}", placeholder1, placeholder2),
+			findReplace: vscode.l10n.t("Find / Replace"),
+			settings: vscode.l10n.t("Settings"),
 		};
 
 		return /* html */ `
@@ -482,6 +514,10 @@ export class HexEditorProvider implements vscode.CustomEditorProvider<HexDocumen
 		const editorConfig = vscode.workspace.getConfiguration("editor");
 		return {
 			scrollBeyondLastLine: editorConfig.get("scrollBeyondLastLine", true),
+			accessibilitySupport: editorConfig.get<ICodeSettings["accessibilitySupport"]>(
+				"accessibilitySupport",
+				"auto",
+			),
 		};
 	}
 
@@ -737,7 +773,11 @@ export class HexEditorProvider implements vscode.CustomEditorProvider<HexDocumen
 				? document.insert(offset, data)
 				: await document.replace(offset, data),
 		);
-		messaging.sendEvent({ type: MessageType.SetEdits, edits: serializeEdits(document.edits) });
+		messaging.sendEvent({
+			type: MessageType.SetEdits,
+			edits: serializeEdits(document.edits),
+			reason: SetEditsReason.Paste,
+		});
 	}
 
 	private publishEdit(
@@ -748,9 +788,17 @@ export class HexEditorProvider implements vscode.CustomEditorProvider<HexDocumen
 		this._onDidChangeCustomDocument.fire({
 			document,
 			undo: () =>
-				messaging.sendEvent({ type: MessageType.SetEdits, edits: serializeEdits(ref.undo()) }),
+				messaging.sendEvent({
+					type: MessageType.SetEdits,
+					edits: serializeEdits(ref.undo()),
+					reason: SetEditsReason.Undo,
+				}),
 			redo: () =>
-				messaging.sendEvent({ type: MessageType.SetEdits, edits: serializeEdits(ref.redo()) }),
+				messaging.sendEvent({
+					type: MessageType.SetEdits,
+					edits: serializeEdits(ref.redo()),
+					reason: SetEditsReason.Redo,
+				}),
 		});
 	}
 }

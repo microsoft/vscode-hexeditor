@@ -16,16 +16,29 @@ import {
 } from "../../shared/protocol";
 import { binarySearch } from "../../shared/util/binarySearch";
 import { Range } from "../../shared/util/range";
+import {
+	formatByteCount,
+	formatString,
+	getCellLabel,
+	getGridColumnIndex,
+	getGridEntryByte,
+	getGridRowCount,
+	getGridRowIndex,
+	getHostEditsAnnouncement,
+	getTypedEditAnnouncement,
+} from "./accessibility";
+import { announce } from "./announcer";
 import { getByteColorGroup } from "./byteColors";
 import { startsGroup } from "./byteGroups";
 import { PasteContext, PastePopup } from "./copyPaste";
 import _style from "./dataDisplay.css";
 import {
+	CellFocus,
 	dataCellCls,
 	FocusedElement,
 	getDataCellElement,
+	useCellFocus,
 	useDisplayContext,
-	useIsFocused,
 	useIsHovered,
 	useIsSelected,
 	useIsUnsaved,
@@ -39,7 +52,13 @@ import {
 	IDecodedCells,
 } from "./decodedText";
 import { FindMatchFlags, getRowFindMatches } from "./findMatches";
-import { useGlobalHandler, useLastAsyncAtomValue, useSize } from "./hooks";
+import {
+	useGlobalHandler,
+	useLastAsyncAtomValue,
+	useOnChange,
+	useSize,
+	useUniqueId,
+} from "./hooks";
 import { getNavigationDelta } from "./keyboardNavigation";
 import { getRowSelectionRange } from "./rowSelection";
 import * as select from "./state";
@@ -169,11 +188,12 @@ const useIsActiveRow = (offset: number, columnWidth: number): boolean => {
 };
 
 /** Offset shown in the gutter of a row. Clicking or dragging on it selects whole rows. */
-const RowAddress: React.FC<{ offset: number; columnWidth: number; fileSize: number }> = ({
-	offset,
-	columnWidth,
-	fileSize,
-}) => {
+const RowAddress: React.FC<{
+	id: string;
+	offset: number;
+	columnWidth: number;
+	fileSize: number;
+}> = ({ id, offset, columnWidth, fileSize }) => {
 	const ctx = useDisplayContext();
 	const isActive = useIsActiveRow(offset, columnWidth);
 	// In the diff view, rows show the file offset of their first byte, and
@@ -214,6 +234,7 @@ const RowAddress: React.FC<{ offset: number; columnWidth: number; fileSize: numb
 
 	return (
 		<Address
+			id={id}
 			className={isActive ? style.addressActive : undefined}
 			onMouseDown={onMouseDown}
 			onMouseEnter={onMouseEnter}
@@ -274,7 +295,8 @@ export const DataHeader: React.FC = () => {
 
 	return (
 		<div className={style.header} ref={headerRef}>
-			<div className={style.headerColumns} ref={columnsRef}>
+			{/* Cells are labeled with their offsets, so the column offsets are only shown. */}
+			<div className={style.headerColumns} ref={columnsRef} aria-hidden="true">
 				<DataCellGroup className={style.addressGutter} ref={gutterRef} aria-hidden="true">
 					<Address style={{ visibility: "hidden" }}>00000000</Address>
 				</DataCellGroup>
@@ -311,8 +333,12 @@ export const DataHeader: React.FC = () => {
 const DataInspector: React.FC = () => {
 	const [isInspecting, setIsInspecting] = useState(false);
 	return (
-		<DataCellGroup style={{ position: "relative", flexGrow: 1 }}>
-			{isInspecting ? strings.dataInspector : null}
+		<DataCellGroup
+			style={{ position: "relative", flexGrow: 1 }}
+			role="region"
+			aria-label={strings.dataInspector}
+		>
+			{isInspecting ? <span aria-hidden="true">{strings.dataInspector}</span> : null}
 			<div
 				className={style.dataInspectorWrap}
 				style={{ "--scrollbar-width": `${getScrollDimensions().width}px` } as React.CSSProperties}
@@ -335,8 +361,10 @@ export const DataDisplay: React.FC = () => {
 	const allEditTimeline = useAtomValue(select.allEditTimeline);
 	const unsavedEditIndex = useAtomValue(select.unsavedEditIndex);
 	const setReadonlyWarning = useSetAtom(select.showReadonlyWarningForEl);
+	const showDecodedText = useAtomValue(select.showDecodedText);
 	const ctx = useDisplayContext();
 	const [pasting, setPasting] = useState<PasteContext | undefined>();
+	const descriptionId = useUniqueId("grid-description-");
 
 	useEffect(() => {
 		const l = () => {
@@ -346,6 +374,38 @@ export const DataDisplay: React.FC = () => {
 		window.addEventListener("mouseup", l, { passive: true });
 		return () => window.removeEventListener("mouseup", l);
 	}, []);
+
+	// Only the cells of the tab stop are in the tab order. While they're
+	// scrolled out of view, the grid takes their place, and focuses a byte
+	// in view when it gets focus.
+	useEffect(() => {
+		const update = (isTabStopRendered: boolean) => {
+			if (isTabStopRendered) {
+				containerRef.current?.removeAttribute("tabindex");
+			} else {
+				containerRef.current?.setAttribute("tabindex", "0");
+			}
+		};
+		update(ctx.isTabStopRendered);
+		const disposable = ctx.onDidChangeIsTabStopRendered(update);
+		return () => disposable.dispose();
+	}, []);
+
+	// Focus doesn't move to bytes that are changed by undo, redo, or paste, so tell screen readers.
+	useEffect(() => {
+		const disposable = select.onDidApplyHostEdits(({ previous, edits, reason }) => {
+			const message = getHostEditsAnnouncement(strings, previous, edits, reason);
+			if (message) {
+				announce(message);
+			}
+		});
+		return () => disposable.dispose();
+	}, []);
+
+	const announceSelection = () =>
+		announce(
+			formatString(strings.announceSelected, formatByteCount(strings, ctx.getSelectedByteCount())),
+		);
 
 	// Key of a newly focused element to scroll into view horizontally once it's
 	// rendered and gets DOM focus. Only new focus is revealed, so that focus
@@ -429,6 +489,7 @@ export const DataDisplay: React.FC = () => {
 			ctx.focusedElement = new FocusedElement(false, Math.min(firstVisible, fileSize - 1));
 		}
 		ctx.setSelectionRanges(fileSize > 0 ? [new Range(0, fileSize)] : []);
+		announceSelection();
 		return true;
 	}, [fileSize, store]);
 
@@ -468,7 +529,8 @@ export const DataDisplay: React.FC = () => {
 				return;
 			}
 
-			const current = ctx.focusedElement || FocusedElement.zero;
+			// Without a focused byte, such as after a popup closed, continue from the last one.
+			const current = ctx.focusedElement || ctx.tabStop;
 			const delta = getNavigationDelta(e, {
 				byte: current.byte,
 				columnWidth,
@@ -509,6 +571,7 @@ export const DataDisplay: React.FC = () => {
 						: new Range(next.byte, srange.end);
 					ctx.replaceLastSelectionRange(nextRange);
 				}
+				announceSelection();
 			} else {
 				ctx.setSelectionRanges([Range.single(next.byte)]);
 			}
@@ -590,7 +653,11 @@ export const DataDisplay: React.FC = () => {
 					deletes,
 					copyFormat: focused.char ? CopyFormat.Utf8 : copyType,
 				})
-				.then(() => ctx.setSelectionRanges([]));
+				.then(() => {
+					ctx.setSelectionRanges([]);
+					const count = deletes.reduce((n, d) => n + d.end - d.start, 0);
+					announce(formatString(strings.announceCut, formatByteCount(strings, count)));
+				});
 		},
 		[copyType],
 	);
@@ -598,6 +665,14 @@ export const DataDisplay: React.FC = () => {
 	const clearPasting = useCallback(() => setPasting(undefined), []);
 
 	const onFocus = (e: React.FocusEvent) => {
+		if (e.target === e.currentTarget) {
+			const byte = getGridEntryByte(store.get(select.offset), fileSize, ctx.isReadonly);
+			if (byte !== undefined) {
+				ctx.focusCell(new FocusedElement(ctx.tabStop.char && showDecodedText, byte));
+			}
+			return;
+		}
+
 		const key = e.target.getAttribute("data-key");
 		if (containerRef.current && key !== null && key === String(pendingHorizontalReveal.current)) {
 			pendingHorizontalReveal.current = undefined;
@@ -606,14 +681,50 @@ export const DataDisplay: React.FC = () => {
 	};
 
 	return (
-		<div ref={containerRef} className={style.dataDisplay} onFocus={onFocus}>
-			<DataRows />
-			<PastePopup context={pasting} hide={clearPasting} />
+		<>
+			<div
+				ref={containerRef}
+				className={style.dataDisplay}
+				onFocus={onFocus}
+				role="grid"
+				aria-label={strings.hexEditor}
+				aria-describedby={descriptionId}
+				aria-rowcount={getGridRowCount(fileSize, columnWidth, ctx.isReadonly)}
+				aria-colcount={showDecodedText ? columnWidth * 2 : columnWidth}
+				aria-multiselectable="true"
+				aria-readonly={ctx.isReadonly || undefined}
+			>
+				<DataRows />
+				<PastePopup context={pasting} hide={clearPasting} />
+			</div>
+			<EditModeDescription id={descriptionId} />
+		</>
+	);
+};
+
+/**
+ * Hidden description of the grid, read when focus moves into it, with the
+ * edit mode. Changes to the edit mode are announced.
+ */
+const EditModeDescription: React.FC<{ id: string }> = ({ id }) => {
+	const ctx = useDisplayContext();
+	const editMode = useAtomValue(select.editMode);
+	const description = ctx.isReadonly
+		? strings.readonlyMode
+		: editMode === HexDocumentEditOp.Replace
+			? strings.replaceMode
+			: strings.insertMode;
+	useOnChange(description, announce);
+
+	return (
+		<div id={id} hidden>
+			{description}
 		</div>
 	);
 };
 
 const DataRows: React.FC = () => {
+	const ctx = useDisplayContext();
 	const offset = useAtomValue(select.offset);
 	const columnWidth = useAtomValue(select.columnWidth);
 	const bytesPerGroup = useAtomValue(select.bytesPerGroup);
@@ -644,6 +755,7 @@ const DataRows: React.FC = () => {
 				bytesPerGroup={bytesPerGroup}
 				showDecodedText={showDecodedText}
 				fileSize={fileSize}
+				isReadonly={ctx.isReadonly}
 				dimensions={dimensions}
 			/>,
 		);
@@ -695,6 +807,7 @@ interface IDataPageProps {
 	columnWidth: number;
 	bytesPerGroup: number;
 	fileSize: number;
+	isReadonly: boolean;
 	showDecodedText: boolean;
 	dimensions: select.IDimensions;
 }
@@ -711,19 +824,34 @@ const DataPage: React.FC<IDataPageProps> = props => (
 const generateRows = (
 	props: IDataPageProps,
 	fn: (offset: number, isRowWithInsertDataCell: boolean) => React.ReactNode,
+	isLoading = false,
 ) => {
 	const rows: React.ReactNode[] = [];
 	let row = (props.rowsStart - props.pageStart) / props.columnWidth;
 	const lastRowIndex = props.columnWidth * Math.floor(props.fileSize / props.columnWidth);
 	for (let i = props.rowsStart; i < props.rowsEnd && i <= lastRowIndex; i += props.columnWidth) {
+		// Rows of a read-only file that's a whole number of rows long end with
+		// an empty row, where editable files have the cell for appending.
+		const hasCells = !isLoading && (i < props.fileSize || !props.isReadonly);
+		const addressId = `row-address-${i}`;
 		rows.push(
 			<div
 				key={i}
 				className={style.dataRow}
 				style={{ top: `${row++ * props.dimensions.rowPxHeight}px` }}
+				role={hasCells ? "row" : undefined}
+				aria-rowindex={hasCells ? getGridRowIndex(i, props.columnWidth) : undefined}
+				// Name rows by their address, rather than by all of their cells.
+				aria-labelledby={hasCells ? addressId : undefined}
+				aria-hidden={hasCells ? undefined : true}
 			>
-				<DataCellGroup className={style.addressGutter}>
-					<RowAddress offset={i} columnWidth={props.columnWidth} fileSize={props.fileSize} />
+				<DataCellGroup className={style.addressGutter} aria-hidden="true">
+					<RowAddress
+						id={addressId}
+						offset={i}
+						columnWidth={props.columnWidth}
+						fileSize={props.fileSize}
+					/>
 				</DataCellGroup>
 				{fn(i, i === lastRowIndex)}
 			</div>,
@@ -735,13 +863,17 @@ const generateRows = (
 
 const LoadingDataRows: React.FC<IDataPageProps> = props => (
 	<>
-		{generateRows(props, () => (
-			<LoadingDataRow
-				width={props.columnWidth}
-				bytesPerGroup={props.bytesPerGroup}
-				showDecodedText={props.showDecodedText}
-			/>
-		))}
+		{generateRows(
+			props,
+			() => (
+				<LoadingDataRow
+					width={props.columnWidth}
+					bytesPerGroup={props.bytesPerGroup}
+					showDecodedText={props.showDecodedText}
+				/>
+			),
+			true,
+		)}
 	</>
 );
 
@@ -829,8 +961,12 @@ const DataCell: React.FC<
 		isChar: boolean;
 		isAppend: boolean;
 		className?: string;
+		/** Accessible name of the cell. */
+		label: string;
+		/** 1-based column of the cell in the grid. */
+		columnIndex: number;
 	}>
-> = ({ offset, value, className, children, isChar, isAppend }) => {
+> = ({ offset, value, className, children, isChar, isAppend, label, columnIndex }) => {
 	const elRef = useRef<HTMLSpanElement | null>(null);
 	const focusedElement = new FocusedElement(isChar, offset);
 	const ctx = useDisplayContext();
@@ -905,7 +1041,8 @@ const DataCell: React.FC<
 		[focusedElement.key, offset],
 	);
 
-	const isFocused = useIsFocused(focusedElement);
+	const cellFocus = useCellFocus(focusedElement);
+	const isFocused = (cellFocus & CellFocus.Focused) !== 0;
 	useEffect(() => {
 		if (isFocused) {
 			// Focus may have moved to another byte before this effect ran. Focusing
@@ -922,6 +1059,8 @@ const DataCell: React.FC<
 	// Filling in a byte cell requires two octets to be entered. This stores
 	// the first octet, and is reset if the user stops editing.
 	const [firstOctetOfEdit, setFirstOctetOfEdit] = useState<number>();
+	const announceFirstDigit = (digit: number) =>
+		announce(formatString(strings.announceFirstDigit, digit.toString(16).toUpperCase()));
 
 	/** Enters the bytes of a character typed into the decoded text, in its encoding. */
 	const typeCharacter = (e: React.KeyboardEvent) => {
@@ -938,10 +1077,12 @@ const DataCell: React.FC<
 
 		if (isAppend) {
 			ctx.edit({ op: HexDocumentEditOp.Insert, value: typed, offset });
+			announce(getTypedEditAnnouncement(strings, { op: HexDocumentEditOp.Insert, value: typed }));
 			ctx.focusedElement = ctx.focusedElement?.shift(typed.length);
 		} else if (editMode === HexDocumentEditOp.Insert) {
 			ctx.focusedElement = ctx.focusedElement?.shift(typed.length);
 			ctx.edit({ op: HexDocumentEditOp.Insert, value: typed, offset });
+			announce(getTypedEditAnnouncement(strings, { op: HexDocumentEditOp.Insert, value: typed }));
 		} else if (editMode === HexDocumentEditOp.Replace) {
 			ctx.focusedElement = ctx.focusedElement?.shift(typed.length);
 			if (typed.length === 1) {
@@ -951,13 +1092,25 @@ const DataCell: React.FC<
 					value: typed,
 					offset,
 				});
+				announce(
+					getTypedEditAnnouncement(strings, {
+						op: HexDocumentEditOp.Replace,
+						previous: value,
+						value: typed,
+					}),
+				);
 			} else {
 				// Characters of several bytes replace as many bytes.
-				select
-					.readDisplayedBytes(offset, typed.length)
-					.then(previous =>
-						ctx.edit({ op: HexDocumentEditOp.Replace, previous, value: typed, offset }),
+				select.readDisplayedBytes(offset, typed.length).then(previous => {
+					ctx.edit({ op: HexDocumentEditOp.Replace, previous, value: typed, offset });
+					announce(
+						getTypedEditAnnouncement(strings, {
+							op: HexDocumentEditOp.Replace,
+							previous,
+							value: typed,
+						}),
 					);
+				});
 			}
 		}
 	};
@@ -978,12 +1131,16 @@ const DataCell: React.FC<
 				// for a range, and the edit must be undoable, but we aren't ensured to
 				// have the data paged in for the range. So make a separate request
 				// that will result in the extension host sending the edit to us.
+				const deletes = ctx.getSelectionRanges().map(r => ({ start: r.start, end: r.end }));
 				select.messageHandler
-					.sendRequest<DeleteAcceptedMessage>({
-						type: MessageType.RequestDeletes,
-						deletes: ctx.getSelectionRanges().map(r => ({ start: r.start, end: r.end })),
-					})
-					.then(() => ctx.setSelectionRanges([]));
+					.sendRequest<DeleteAcceptedMessage>({ type: MessageType.RequestDeletes, deletes })
+					.then(() => {
+						ctx.setSelectionRanges([]);
+						const count = deletes.reduce((n, d) => n + d.end - d.start, 0);
+						if (count) {
+							announce(formatString(strings.announceDeleted, formatByteCount(strings, count)));
+						}
+					});
 			}
 
 			if (isChar) {
@@ -1006,6 +1163,7 @@ const DataCell: React.FC<
 				if (firstOctetOfEdit !== undefined) {
 					newValue = firstOctetOfEdit | newValue;
 				} else {
+					announceFirstDigit(newValue);
 					return setFirstOctetOfEdit(newValue << 4);
 				}
 				ctx.edit({
@@ -1013,6 +1171,9 @@ const DataCell: React.FC<
 					value: new Uint8Array([newValue]),
 					offset: offset,
 				});
+				announce(
+					getTypedEditAnnouncement(strings, { op: HexDocumentEditOp.Insert, value: newValue }),
+				);
 				ctx.focusedElement = ctx.focusedElement?.shift(1);
 				return setFirstOctetOfEdit(undefined);
 
@@ -1026,10 +1187,17 @@ const DataCell: React.FC<
 						value: new Uint8Array([firstOctetOfEdit | newValue]),
 						offset: offset,
 					});
+					announce(
+						getTypedEditAnnouncement(strings, {
+							op: HexDocumentEditOp.Insert,
+							value: firstOctetOfEdit | newValue,
+						}),
+					);
 					ctx.focusedElement = ctx.focusedElement?.shift(1);
 					return setFirstOctetOfEdit(undefined);
 					// Starts byte insertion
 				} else {
+					announceFirstDigit(newValue);
 					setFirstOctetOfEdit(newValue << 4);
 				}
 
@@ -1044,6 +1212,7 @@ const DataCell: React.FC<
 				if (firstOctetOfEdit !== undefined) {
 					newValue = (firstOctetOfEdit << 4) | newValue;
 				} else {
+					announceFirstDigit(newValue);
 					return setFirstOctetOfEdit(newValue);
 				}
 
@@ -1055,6 +1224,13 @@ const DataCell: React.FC<
 					value: new Uint8Array([newValue]),
 					offset: offset,
 				});
+				announce(
+					getTypedEditAnnouncement(strings, {
+						op: HexDocumentEditOp.Replace,
+						previous: value,
+						value: newValue,
+					}),
+				);
 			}
 		},
 		// Replacing a byte reads its value.
@@ -1090,7 +1266,11 @@ const DataCell: React.FC<
 	return (
 		<span
 			ref={elRef}
-			tabIndex={0}
+			role="gridcell"
+			aria-label={label}
+			aria-colindex={columnIndex}
+			aria-selected={isSelected || undefined}
+			tabIndex={cellFocus & CellFocus.TabStop ? 0 : -1}
 			onFocus={onFocus}
 			onBlur={onBlur}
 			className={clsx(
@@ -1173,6 +1353,7 @@ const DataRowContents: React.FC<{
 }) => {
 	let memoValue = "";
 	const ctx = useDisplayContext();
+	const map = useAtomValue(select.displayOffsets);
 	const cellStyles = getByteCellStyles(useAtomValue(select.byteColors));
 	const showDecodedText = decoded !== undefined;
 	for (let i = 0; i < rawBytes.length; i++) {
@@ -1217,6 +1398,11 @@ const DataRowContents: React.FC<{
 
 			if (value === undefined) {
 				if (isRowWithInsertDataCell && !ctx.isReadonly) {
+					const label = getCellLabel(strings, {
+						value: undefined,
+						fileOffset: map.toFile(boffset),
+						isChar: false,
+					});
 					bytes.push(
 						<DataCell
 							key={i}
@@ -1225,13 +1411,23 @@ const DataRowContents: React.FC<{
 							isChar={false}
 							isAppend={true}
 							value={value}
+							label={label}
+							columnIndex={getGridColumnIndex(boffset, width, false)}
 						>
 							+
 						</DataCell>,
 					);
 					if (showDecodedText) {
 						chars.push(
-							<DataCell key={i} offset={boffset} isChar={true} isAppend={true} value={value}>
+							<DataCell
+								key={i}
+								offset={boffset}
+								isChar={true}
+								isAppend={true}
+								value={value}
+								label={label}
+								columnIndex={getGridColumnIndex(boffset, width, true)}
+							>
 								+
 							</DataCell>,
 						);
@@ -1251,6 +1447,7 @@ const DataRowContents: React.FC<{
 				findMatches && decorator?.type !== HexDecoratorType.Empty
 					? getFindMatchClass(findMatches[i])
 					: undefined;
+			const fileOffset = map.toFileByte(boffset);
 
 			bytes.push(
 				<DataCell
@@ -1265,6 +1462,13 @@ const DataRowContents: React.FC<{
 					isChar={false}
 					isAppend={false}
 					value={value}
+					label={getCellLabel(strings, {
+						value,
+						fileOffset,
+						isChar: false,
+						decorator: decorator?.type,
+					})}
+					columnIndex={getGridColumnIndex(boffset, width, false)}
 				>
 					{value.toString(16).padStart(2, "0").toUpperCase()}
 				</DataCell>,
@@ -1298,6 +1502,18 @@ const DataRowContents: React.FC<{
 							findMatchClass,
 						)}
 						value={value}
+						label={getCellLabel(strings, {
+							value,
+							fileOffset,
+							isChar: true,
+							// Spaces are named, rather than read as nothing.
+							character:
+								kind === DecodedKind.Character && decoded.text[cell].trim()
+									? decoded.text[cell]
+									: undefined,
+							decorator: decorator?.type,
+						})}
+						columnIndex={getGridColumnIndex(boffset, width, true)}
 					>
 						{span ?? decoded.text[cell]}
 					</DataCell>,
@@ -1314,6 +1530,7 @@ const DataRowContents: React.FC<{
 		decorators,
 		showDecodedText,
 		isRowWithInsertDataCell,
+		map,
 		cellStyles,
 		findMatchesKey,
 	]);

@@ -8,9 +8,9 @@ import {
 	type VirtualElement,
 } from "@floating-ui/react-dom";
 import Close from "@vscode/codicons/src/icons/close.svg";
-import React, { KeyboardEvent, useEffect, useState } from "react";
+import React, { KeyboardEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
 import ReactDOM from "react-dom";
-import { useGlobalHandler } from "./hooks";
+import { useGlobalHandler, useUniqueId } from "./hooks";
 import { strings } from "./strings";
 import { clsx, throwOnUndefinedAccessInDev } from "./util";
 import _style from "./vscodeUi.css";
@@ -38,16 +38,25 @@ export const VsTextFieldGroup = React.forwardRef<
 export const VsTextField = React.forwardRef<
 	HTMLInputElement,
 	{ error?: string } & React.InputHTMLAttributes<HTMLInputElement>
->(({ error, className, ...props }, ref) => (
-	<div className={style.textFieldWrapper}>
-		<input
-			{...props}
-			ref={ref}
-			className={clsx(className, style.vsTextFieldInner, !!error && style.vsTextFieldError)}
-		/>
-		{error && <div className={style.vsTextFieldErrorMessage}>{error}</div>}
-	</div>
-));
+>(({ error, className, ...props }, ref) => {
+	const errorId = useUniqueId("text-field-error-");
+	return (
+		<div className={style.textFieldWrapper}>
+			<input
+				{...props}
+				ref={ref}
+				aria-invalid={!!error || undefined}
+				aria-describedby={error ? errorId : undefined}
+				className={clsx(className, style.vsTextFieldInner, !!error && style.vsTextFieldError)}
+			/>
+			{error && (
+				<div id={errorId} className={style.vsTextFieldErrorMessage}>
+					{error}
+				</div>
+			)}
+		</div>
+	);
+});
 
 export const VsSelect: React.FC<React.SelectHTMLAttributes<HTMLSelectElement>> = ({
 	className,
@@ -110,6 +119,7 @@ export interface IPopoverProps {
 	hide: () => void;
 	onClickOutside?: () => void;
 	role?: string;
+	"aria-label"?: string;
 	arrow?: { className: string; size: number };
 }
 
@@ -163,6 +173,30 @@ export const Popover: React.FC<IPopoverProps> = ({
 		}
 	}, [visible]);
 
+	// When the popover hides with focus in it, such as after pressing Escape
+	// or a button that closes it, focus goes back to what it was opened from.
+	const hasFocus = useRef(false);
+	const returnFocusTo = useRef(anchor);
+	useLayoutEffect(() => {
+		if (visible) {
+			returnFocusTo.current = anchor;
+		} else if (hasFocus.current) {
+			hasFocus.current = false;
+			const target = returnFocusTo.current;
+			if (target instanceof HTMLElement && target.isConnected) {
+				target.focus();
+			}
+		}
+	}, [visible, anchor]);
+
+	const onKeyDown = (evt: React.KeyboardEvent) => {
+		if (focusable && evt.key === "Escape") {
+			evt.preventDefault();
+			evt.stopPropagation();
+			hide();
+		}
+	};
+
 	useGlobalHandler<MouseEvent>(
 		"mousedown",
 		evt => {
@@ -177,10 +211,19 @@ export const Popover: React.FC<IPopoverProps> = ({
 		<div
 			ref={refs.setFloating}
 			aria-hidden={!isShown}
+			// Hidden popovers stay in the document, so keep their controls out of the tab order.
+			inert={!isShown}
 			className={clsx(style.popover, !isShown && style.popoverHidden)}
 			style={floatingStyles}
-			tabIndex={isShown ? 0 : -1}
+			tabIndex={-1}
 			role="region"
+			onFocus={() => (hasFocus.current = true)}
+			onBlur={evt => {
+				if (!evt.currentTarget.contains(evt.relatedTarget)) {
+					hasFocus.current = false;
+				}
+			}}
+			onKeyDown={onKeyDown}
 			{...props}
 		>
 			<div className={className} style={arrow && { margin: arrow.size - 1 }}>
@@ -219,7 +262,7 @@ export const VsTooltipPopover: React.FC<IPopoverProps> = props => {
 		<Popover
 			{...props}
 			className={clsx(props.className, style.tooltipPopover)}
-			role="alert"
+			role="tooltip"
 			focusable={false}
 			arrow={tooltipArrow}
 		>
@@ -229,7 +272,11 @@ export const VsTooltipPopover: React.FC<IPopoverProps> = props => {
 };
 
 export const VsWidgetPopover: React.FC<IPopoverProps> = props => (
-	<Popover {...props} className={clsx(props.className, style.tooltipPopover, style.widgetPopover)}>
+	<Popover
+		role="dialog"
+		{...props}
+		className={clsx(props.className, style.tooltipPopover, style.widgetPopover)}
+	>
 		<VsIconButton title={strings.close} onClick={props.hide} className={style.widgetPopoverCloser}>
 			<Close />
 		</VsIconButton>

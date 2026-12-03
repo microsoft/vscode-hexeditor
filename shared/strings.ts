@@ -50,9 +50,37 @@ export interface ILocalizedStrings {
 	dataInspector: string;
 	endOfFile: string;
 	bytesSelected: string;
+	hexEditor: string;
+	insertMode: string;
+	replaceMode: string;
+	readonlyMode: string;
+	byteCellLabel: string;
+	appendCellLabel: string;
+	paddingCellLabel: string;
+	insertedCellLabel: string;
+	removedCellLabel: string;
+	spaceCharacter: string;
+	nonPrintableCharacter: string;
+	oneByte: string;
+	byteCount: string;
+	announceFirstDigit: string;
+	announceInserted: string;
+	announceReplaced: string;
+	announceDeleted: string;
+	announceCut: string;
+	announcePasted: string;
+	announceUndo: string;
+	announceRedo: string;
+	announceSelected: string;
+	announceMatch: string;
+	matchPosition: string;
+	findReplace: string;
+	settings: string;
 }
 
 export const placeholder1 = "%1%";
+export const placeholder2 = "%2%";
+export const placeholder3 = "%3%";
 
 /** Localized strings for the sidebar data inspector webview. */
 export interface IDataInspectorStrings {

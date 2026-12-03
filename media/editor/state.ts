@@ -2,6 +2,7 @@
  * Copyright (C) Microsoft Corporation. All rights reserved.
  *--------------------------------------------------------*/
 
+import { EventEmitter } from "cockatiel";
 import { atom, createStore, type Atom, type Getter, type SetStateAction } from "jotai";
 import { atomFamily } from "jotai-family";
 import { HexDecorator, HexDecoratorType } from "../../shared/decorators";
@@ -31,6 +32,7 @@ import {
 	SearchResult,
 	SearchResultsWithProgress,
 	SetEditsMessage,
+	SetEditsReason,
 	ToWebviewMessage,
 	WebviewMessage,
 } from "../../shared/protocol";
@@ -528,15 +530,29 @@ export const unsavedAndDecoratorEditTimeline = atom(get =>
 	buildEditTimeline([...get(edits).slice(get(unsavedEditIndex)), ...get(emptyDecoratorEdits)]),
 );
 
+const hostEditsEmitter = new EventEmitter<{
+	previous: readonly HexDocumentEdit[];
+	edits: readonly HexDocumentEdit[];
+	reason: SetEditsReason;
+}>();
+
+/** Fires when the extension host changes the edits for a reason, such as undo. */
+export const onDidApplyHostEdits = hostEditsEmitter.addListener;
+
 // Host-originated updates write the base atoms directly so they are not
 // echoed back to the host. Multi-atom updates go through write-only atoms so
 // subscribers see a single consistent change.
-const applyHostEdits = atom(null, (_get, set, msg: SetEditsMessage) => {
+const applyHostEdits = atom(null, (get, set, msg: SetEditsMessage) => {
 	if (msg.replaceFileSize !== undefined) {
 		set(diskFileSize, msg.replaceFileSize ?? undefined);
 	}
+	const previous = get(editsBase);
 	const edits = deserializeEdits(msg.edits);
-	set(editsBase, prev => (msg.appendOnly ? [...prev, ...edits] : edits));
+	const next = msg.appendOnly ? [...previous, ...edits] : edits;
+	set(editsBase, next);
+	if (msg.reason !== undefined) {
+		hostEditsEmitter.emit({ previous, edits: next, reason: msg.reason });
+	}
 });
 
 const applySaved = atom(null, (get, set, msg: SavedMessage) => {

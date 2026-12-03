@@ -72,7 +72,9 @@
 .data-cell-insert-middle,
 .data-cell-insert-before {
 	position: relative;
-	outline: 2px solid transparent;
+	/* The cursor is thin, so also outline the focused byte. */
+	outline: 1px solid var(--vscode-focusBorder);
+	outline-offset: -1px;
 }
 
 @keyframes blink {
@@ -97,6 +99,12 @@
 	.data-cell-insert-middle::before {
 		animation: none;
 	}
+}
+
+/* VS Code's workbench.reduceMotion setting */
+:global(.vscode-reduce-motion) .data-cell-insert-before::before,
+:global(.vscode-reduce-motion) .data-cell-insert-middle::before {
+	animation: none;
 }
 
 .data-cell-insert-before::before {
@@ -167,6 +175,20 @@
 	color: inherit;
 }
 
+/* High contrast themes have a light selection that needs its own foreground. */
+:global(.vscode-high-contrast) .data-cell-selected-hovered {
+	color: var(--vscode-editor-selectionForeground, inherit);
+}
+
+/* Forced colors drop backgrounds, which would hide the selection. */
+@media (forced-colors: active) {
+	.data-cell-selected {
+		forced-color-adjust: none;
+		background: Highlight;
+		color: HighlightText;
+	}
+}
+
 .data-cell-unsaved {
 	background-color: var(--vscode-minimapGutter-modifiedBackground);
 }
@@ -187,7 +209,10 @@
 	line-height: var(--cell-size);
 	left: calc(var(--cell-size) / 4);
 	right: var(--scrollbar-width);
-	overflow: hidden;
+	/* Scroll in short windows, so that the endianness toggle can still be seen and focused. */
+	max-height: calc(100vh - 2 * var(--cell-size));
+	overflow-x: hidden;
+	overflow-y: auto;
 }
 
 .data-inspector-wrap dl {
