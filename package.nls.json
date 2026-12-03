@@ -17,6 +17,7 @@
 	"hexeditor.byteColors.dimZeros": "Zero bytes are dimmed, so that the data around them stands out.",
 	"hexeditor.byteColors.categories": "Bytes are colored by category: printable ASCII, other ASCII (such as whitespace and control characters), and non-ASCII. Zero bytes are dimmed.",
 	"hexeditor.byteColors.rainbow": "Bytes are colored by their first hex digit, so that `00`-`0F`, `10`-`1F` and so on each get their own color. Zero bytes are dimmed.",
+	"hexeditor.renderControlCharacters": "Controls whether the decoded text shows ASCII control characters and spaces as symbols, such as `␀`, `␉`, `␊` and `␣`, instead of as dots and blanks.",
 	"hexEditor.openFile": "Open Active File in Hex Editor",
 	"hexEditor.goToOffset": "Go To Offset",
 	"hexEditor.selectBetweenOffsets": "Select Between Offsets",

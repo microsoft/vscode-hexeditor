@@ -81,6 +81,7 @@ export interface IEditorSettings {
 	inspectorType: InspectorLocation;
 	defaultEndianness: Endianness;
 	byteColors: ByteColors;
+	renderControlCharacters: boolean;
 }
 
 export interface ICodeSettings {

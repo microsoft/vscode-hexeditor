@@ -127,6 +127,11 @@
             ],
             "default": "none",
             "markdownDescription": "%hexeditor.byteColors%"
+          },
+          "hexeditor.renderControlCharacters": {
+            "type": "boolean",
+            "default": false,
+            "markdownDescription": "%hexeditor.renderControlCharacters%"
           }
         }
       }

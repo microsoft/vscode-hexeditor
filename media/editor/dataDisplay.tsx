@@ -30,6 +30,7 @@ import {
 	useIsUnsaved,
 } from "./dataDisplayContext";
 import { DataInspectorAside } from "./dataInspector";
+import { decodeAsciiByte } from "./decodedText";
 import { useGlobalHandler, useLastAsyncAtomValue, useSize } from "./hooks";
 import { getNavigationDelta } from "./keyboardNavigation";
 import { getRowSelectionRange } from "./rowSelection";
@@ -38,7 +39,6 @@ import { strings } from "./strings";
 import {
 	clamp,
 	clsx,
-	getAsciiCharacter,
 	getScrollDimensions,
 	HexDecoratorStyles,
 	isMac,
@@ -61,8 +61,12 @@ const byteCellStyles = new Map<string, IByteCellStyles>();
  * Gets the classes and text of cells by byte value, so that rendering a cell
  * is a lookup. The tables are built once for each combination of settings.
  */
-const getByteCellStyles = (byteColors: ByteColors): IByteCellStyles => {
-	let styles = byteCellStyles.get(byteColors);
+const getByteCellStyles = (
+	byteColors: ByteColors,
+	renderControlCharacters: boolean,
+): IByteCellStyles => {
+	const key = `${byteColors},${renderControlCharacters}`;
+	let styles = byteCellStyles.get(key);
 	if (styles) {
 		return styles;
 	}
@@ -72,7 +76,7 @@ const getByteCellStyles = (byteColors: ByteColors): IByteCellStyles => {
 	const chars: string[] = [];
 	for (let value = 0; value < 256; value++) {
 		const group = getByteColorGroup(byteColors, value);
-		const char = getAsciiCharacter(value);
+		const decoded = decodeAsciiByte(value, renderControlCharacters);
 		// Zeros are dimmed like the symbols in the decoded text, and other bytes
 		// get the color of their group.
 		const colorClass =
@@ -84,14 +88,14 @@ const getByteCellStyles = (byteColors: ByteColors): IByteCellStyles => {
 		byteClasses[value] = colorClass;
 		charClasses[value] =
 			group === undefined || group === "zero"
-				? char === undefined
+				? decoded.isSymbol
 					? style.nonGraphicChar
 					: undefined
-				: clsx(colorClass, char === undefined && style.nonGraphicChar);
-		chars[value] = char === undefined ? "." : char;
+				: clsx(colorClass, decoded.isSymbol && style.nonGraphicChar);
+		chars[value] = decoded.text;
 	}
 	styles = { byteClasses, charClasses, chars };
-	byteCellStyles.set(byteColors, styles);
+	byteCellStyles.set(key, styles);
 	return styles;
 };
 
@@ -995,7 +999,9 @@ const DataRowContents: React.FC<{
 }> = ({ offset, width, showDecodedText, rawBytes, isRowWithInsertDataCell, decorators }) => {
 	let memoValue = "";
 	const ctx = useDisplayContext();
-	const cellStyles = getByteCellStyles(useAtomValue(select.byteColors));
+	const byteColors = useAtomValue(select.byteColors);
+	const renderControlCharacters = useAtomValue(select.renderControlCharacters);
+	const cellStyles = getByteCellStyles(byteColors, renderControlCharacters);
 	for (const byte of rawBytes) {
 		memoValue += "," + byte;
 	}

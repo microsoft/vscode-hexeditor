@@ -268,6 +268,8 @@ export const showDecodedText = atom(get => get(editorSettings).showDecodedText);
 
 export const byteColors = atom(get => get(editorSettings).byteColors);
 
+export const renderControlCharacters = atom(get => !!get(editorSettings).renderControlCharacters);
+
 // Atom used to invalidate data when a reload is requested.
 const reloadGeneration = atom(0);
 

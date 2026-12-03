@@ -47,6 +47,7 @@ const defaultEditorSettings: Readonly<IEditorSettings> = {
 	defaultEndianness: Endianness.Little,
 	inspectorType: InspectorLocation.Aside,
 	byteColors: ByteColors.None,
+	renderControlCharacters: false,
 };
 
 const editorSettingsKeys = Object.keys(defaultEditorSettings) as readonly (keyof IEditorSettings)[];
