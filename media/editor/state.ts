@@ -36,6 +36,7 @@ import {
 import { deserializeEdits, serializeEdits } from "../../shared/serialization";
 import { binarySearch } from "../../shared/util/binarySearch";
 import { Range } from "../../shared/util/range";
+import { defaultDecodedTextEncoding } from "./decodedText";
 import { getRevealScrollPosition } from "./scrolling";
 import { clamp, getScrollDimensions } from "./util";
 
@@ -269,6 +270,10 @@ export const showDecodedText = atom(get => get(editorSettings).showDecodedText);
 export const byteColors = atom(get => get(editorSettings).byteColors);
 
 export const renderControlCharacters = atom(get => !!get(editorSettings).renderControlCharacters);
+
+export const decodedTextEncoding = atom(
+	get => get(editorSettings).decodedTextEncoding ?? defaultDecodedTextEncoding,
+);
 
 // Atom used to invalidate data when a reload is requested.
 const reloadGeneration = atom(0);

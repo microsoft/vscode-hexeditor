@@ -30,7 +30,7 @@ import {
 	useIsUnsaved,
 } from "./dataDisplayContext";
 import { DataInspectorAside } from "./dataInspector";
-import { decodeAsciiByte } from "./decodedText";
+import { DecodedKind, decodeCells, IDecodedCells } from "./decodedText";
 import { useGlobalHandler, useLastAsyncAtomValue, useSize } from "./hooks";
 import { getNavigationDelta } from "./keyboardNavigation";
 import { getRowSelectionRange } from "./rowSelection";
@@ -48,35 +48,32 @@ import {
 
 const style = throwOnUndefinedAccessInDev(_style);
 
-/** Classes and text of the cells for each byte value. */
+/** Classes of the cells for each byte value. */
 interface IByteCellStyles {
 	byteClasses: readonly (string | undefined)[];
-	charClasses: readonly (string | undefined)[];
-	chars: readonly string[];
+	/** Classes of decoded text cells that show a character. */
+	characterClasses: readonly (string | undefined)[];
+	/** Classes of decoded text cells that show a symbol, which are dimmer. */
+	symbolClasses: readonly (string | undefined)[];
 }
 
 const byteCellStyles = new Map<string, IByteCellStyles>();
 
 /**
- * Gets the classes and text of cells by byte value, so that rendering a cell
- * is a lookup. The tables are built once for each combination of settings.
+ * Gets the classes of cells by byte value, so that rendering a cell is a
+ * lookup. The tables are built once for each setting.
  */
-const getByteCellStyles = (
-	byteColors: ByteColors,
-	renderControlCharacters: boolean,
-): IByteCellStyles => {
-	const key = `${byteColors},${renderControlCharacters}`;
-	let styles = byteCellStyles.get(key);
+const getByteCellStyles = (byteColors: ByteColors): IByteCellStyles => {
+	let styles = byteCellStyles.get(byteColors);
 	if (styles) {
 		return styles;
 	}
 
 	const byteClasses: (string | undefined)[] = [];
-	const charClasses: (string | undefined)[] = [];
-	const chars: string[] = [];
+	const characterClasses: (string | undefined)[] = [];
+	const symbolClasses: (string | undefined)[] = [];
 	for (let value = 0; value < 256; value++) {
 		const group = getByteColorGroup(byteColors, value);
-		const decoded = decodeAsciiByte(value, renderControlCharacters);
 		// Zeros are dimmed like the symbols in the decoded text, and other bytes
 		// get the color of their group.
 		const colorClass =
@@ -86,16 +83,14 @@ const getByteCellStyles = (
 					? style.byteZero
 					: clsx(style.byteColor, style[toClassName(`byte-${group}`)]);
 		byteClasses[value] = colorClass;
-		charClasses[value] =
+		characterClasses[value] = colorClass;
+		symbolClasses[value] =
 			group === undefined || group === "zero"
-				? decoded.isSymbol
-					? style.nonGraphicChar
-					: undefined
-				: clsx(colorClass, decoded.isSymbol && style.nonGraphicChar);
-		chars[value] = decoded.text;
+				? style.nonGraphicChar
+				: clsx(colorClass, style.nonGraphicChar);
 	}
-	styles = { byteClasses, charClasses, chars };
-	byteCellStyles.set(key, styles);
+	styles = { byteClasses, characterClasses, symbolClasses };
+	byteCellStyles.set(byteColors, styles);
 	return styles;
 };
 
@@ -709,9 +704,26 @@ const LoadingDataRows: React.FC<IDataPageProps> = props => (
 	</>
 );
 
+/** Decodes the page's bytes for the decoded text, if it's shown. */
+const useDecodedText = (
+	props: IDataPageProps,
+	data: Uint8Array | undefined,
+): IDecodedCells | undefined => {
+	const encoding = useAtomValue(select.decodedTextEncoding);
+	const renderControlCharacters = useAtomValue(select.renderControlCharacters);
+	return useMemo(
+		() =>
+			data && props.showDecodedText
+				? decodeCells(encoding, renderControlCharacters, data)
+				: undefined,
+		[data, props.showDecodedText, encoding, renderControlCharacters],
+	);
+};
+
 const DataPageContents: React.FC<IDataPageProps> = props => {
 	const decorators = useAtomValue(select.decoratorsPage(props.pageNo));
 	const data = useLastAsyncAtomValue(select.editedDataPages(props.pageNo));
+	const decoded = useDecodedText(props, data);
 	if (data === undefined) {
 		return <LoadingDataRows {...props} />;
 	}
@@ -726,7 +738,8 @@ const DataPageContents: React.FC<IDataPageProps> = props => {
 						offset - props.pageStart + props.columnWidth,
 					)}
 					width={props.columnWidth}
-					showDecodedText={props.showDecodedText}
+					decoded={decoded}
+					decodedStart={offset - props.pageStart}
 					isRowWithInsertDataCell={isRowWithInsertDataCell}
 					decorators={decorators}
 				/>
@@ -992,18 +1005,24 @@ const DataCell: React.FC<
 const DataRowContents: React.FC<{
 	offset: number;
 	width: number;
-	showDecodedText: boolean;
 	rawBytes: Uint8Array;
+	/** Decoded text of the page, if it's shown. */
+	decoded: IDecodedCells | undefined;
+	/** Index of the row's first byte in the decoded text. */
+	decodedStart: number;
 	isRowWithInsertDataCell: boolean;
 	decorators: HexDecorator[];
-}> = ({ offset, width, showDecodedText, rawBytes, isRowWithInsertDataCell, decorators }) => {
+}> = ({ offset, width, rawBytes, decoded, decodedStart, isRowWithInsertDataCell, decorators }) => {
 	let memoValue = "";
 	const ctx = useDisplayContext();
-	const byteColors = useAtomValue(select.byteColors);
-	const renderControlCharacters = useAtomValue(select.renderControlCharacters);
-	const cellStyles = getByteCellStyles(byteColors, renderControlCharacters);
-	for (const byte of rawBytes) {
-		memoValue += "," + byte;
+	const cellStyles = getByteCellStyles(useAtomValue(select.byteColors));
+	const showDecodedText = decoded !== undefined;
+	for (let i = 0; i < rawBytes.length; i++) {
+		memoValue += "," + rawBytes[i];
+		if (decoded) {
+			const cell = decodedStart + i;
+			memoValue += decoded.text[cell] + decoded.kinds[cell];
+		}
 	}
 
 	const { bytes, chars } = useMemo(() => {
@@ -1065,7 +1084,8 @@ const DataRowContents: React.FC<{
 				</DataCell>,
 			);
 
-			if (showDecodedText) {
+			if (decoded) {
+				const cell = decodedStart + i;
 				chars.push(
 					<DataCell
 						key={i}
@@ -1073,12 +1093,14 @@ const DataRowContents: React.FC<{
 						isChar={true}
 						isAppend={false}
 						className={clsx(
-							cellStyles.charClasses[value],
+							decoded.kinds[cell] === DecodedKind.Symbol
+								? cellStyles.symbolClasses[value]
+								: cellStyles.characterClasses[value],
 							decorator !== undefined && HexDecoratorStyles[decorator.type],
 						)}
 						value={value}
 					>
-						{cellStyles.chars[value]}
+						{decoded.text[cell]}
 					</DataCell>,
 				);
 			}

@@ -82,6 +82,8 @@ export interface IEditorSettings {
 	defaultEndianness: Endianness;
 	byteColors: ByteColors;
 	renderControlCharacters: boolean;
+	/** Encoding of the decoded text, one of `decodedTextEncodings` in media/editor/decodedText.ts. */
+	decodedTextEncoding: string;
 }
 
 export interface ICodeSettings {

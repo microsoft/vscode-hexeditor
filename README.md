@@ -34,9 +34,11 @@ By default, typing in the hex editor inserts new bytes before the focused byte. 
 
 To make patterns in the data easier to spot, the `hexeditor.byteColors` setting colors bytes by their value, in both the hex and the decoded text. It can dim zero bytes (`dimZeros`), color bytes by category (`categories`: printable ASCII, other ASCII, and non-ASCII), or give bytes a color for each first hex digit (`rainbow`). The colors follow the color theme.
 
-The decoded text shows printable ASCII characters, and dots for other bytes. To tell control characters apart, set `hexeditor.renderControlCharacters` to show them, and spaces, as symbols such as `␀`, `␉`, `␊` and `␣`.
+The decoded text shows printable ASCII characters, and dots for other bytes. To show text in another encoding, set `hexeditor.decodedTextEncoding`, for example to `windows-1252`, `koi8-r` or the EBCDIC code page `ibm037`. Bytes that aren't valid in the encoding are shown as `�`.
 
-Both can also be changed from the settings gear in the top left of the editor.
+To tell control characters apart, set `hexeditor.renderControlCharacters` to show them, and spaces, as symbols such as `␀`, `␉`, `␊` and `␣`.
+
+These can also be changed from the settings gear in the top left of the editor.
 
 ## Configuring the Data Inspector
 
