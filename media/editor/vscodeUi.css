@@ -70,7 +70,7 @@
 
 .vs-select {
 	background: var(--vscode-dropdown-background);
-	border: 1px solid var(--vscode-dropdown-border);
+	border: 1px solid var(--vscode-dropdown-border, transparent);
 	color: var(--vscode-dropdown-foreground);
 	font-family: var(--vscode-font-family);
 	padding: 2px 4px;

@@ -72,6 +72,18 @@
             "maximum": 512,
             "description": "%hexeditor.columnWidth%"
           },
+          "hexeditor.bytesPerGroup": {
+            "type": "integer",
+            "enum": [
+              1,
+              2,
+              4,
+              8,
+              16
+            ],
+            "default": 1,
+            "description": "%hexeditor.bytesPerGroup%"
+          },
           "hexeditor.copyType": {
             "type": "string",
             "enum": [

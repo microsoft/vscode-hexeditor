@@ -7,6 +7,7 @@
 	"hexeditor.dataInspector.autoReveal": "Whether to auto reveal the data inspector when the hex editor is opened.",
 	"hexeditor.defaultEndianness": "The endianness selected when loading the editor.",
 	"hexeditor.columnWidth": "The number of bytes per row to show in the editor.",
+	"hexeditor.bytesPerGroup": "The number of bytes to show together in each group, with a gap between groups. Groups start at the beginning of each row, so if a row isn't a whole number of groups, its last group is shorter.",
 	"hexeditor.showDecodedText": "Whether decoded text should be shown in the editor.",
 	"hexeditor.showOpenFileButton": "Show the \"Open Active File in Hex Editor\" button in the title of every editor. To show it only for some file types, use `#hexeditor.showOpenFileButtonForExtensions#` instead.",
 	"hexeditor.showOpenFileButtonForExtensions": "File extensions for which to show the \"Open Active File in Hex Editor\" button in the editor title. Add each extension, including its leading dot, as an item set to `true`, such as `{ \".png\": true, \".ico\": true }`. Extensions are case-sensitive.",

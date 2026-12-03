@@ -45,6 +45,7 @@ export interface ILocalizedStrings {
 	byteColorsRainbow: string;
 	renderControlCharacters: string;
 	decodedTextEncoding: string;
+	bytesPerGroup: string;
 	close: string;
 	dataInspector: string;
 	endOfFile: string;

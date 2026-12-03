@@ -1,7 +1,7 @@
 import SettingsGearIcon from "@vscode/codicons/src/icons/settings-gear.svg";
 import { useAtom, useAtomValue, useSetAtom } from "jotai";
 import React, { useState } from "react";
-import { ByteColors, maxColumnWidth } from "../../shared/protocol";
+import { ByteColors, bytesPerGroupChoices, maxColumnWidth } from "../../shared/protocol";
 import _style from "./settings.css";
 import { decodedTextEncodings } from "./decodedText";
 import * as select from "./state";
@@ -37,6 +37,7 @@ const SettingsContent: React.FC = () => (
 		<TextCheckbox />
 		<EncodingSelect />
 		<ColumnWidth />
+		<BytesPerGroup />
 		<ByteColorsSelect />
 		<ControlCharactersCheckbox />
 	</div>
@@ -148,6 +149,28 @@ const EncodingSelect: React.FC = () => {
 				{decodedTextEncodings.map(({ id, label }) => (
 					<option key={id} value={id}>
 						{label}
+					</option>
+				))}
+			</VsSelect>
+		</>
+	);
+};
+
+const BytesPerGroup: React.FC = () => {
+	const updateSettings = useSetAtom(select.editorSettings);
+	const bytesPerGroup = useAtomValue(select.bytesPerGroup);
+
+	return (
+		<>
+			<label htmlFor="bytes-per-group">{strings.bytesPerGroup}</label>
+			<VsSelect
+				id="bytes-per-group"
+				value={bytesPerGroup}
+				onChange={evt => updateSettings(s => ({ ...s, bytesPerGroup: Number(evt.target.value) }))}
+			>
+				{bytesPerGroupChoices.map(n => (
+					<option key={n} value={n}>
+						{n}
 					</option>
 				))}
 			</VsSelect>

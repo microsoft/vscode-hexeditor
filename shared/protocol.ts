@@ -74,10 +74,15 @@ export const enum ByteColors {
 	Rainbow = "rainbow",
 }
 
+/** Sizes bytes can be grouped in, matching the values of the `hexeditor.bytesPerGroup` setting. */
+export const bytesPerGroupChoices: readonly number[] = [1, 2, 4, 8, 16];
+
 export interface IEditorSettings {
 	copyType: CopyFormat;
 	showDecodedText: boolean;
 	columnWidth: number;
+	/** Number of bytes shown together, with a gap between each group. */
+	bytesPerGroup: number;
 	inspectorType: InspectorLocation;
 	defaultEndianness: Endianness;
 	byteColors: ByteColors;

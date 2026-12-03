@@ -43,6 +43,7 @@ import {
 
 const defaultEditorSettings: Readonly<IEditorSettings> = {
 	columnWidth: 16,
+	bytesPerGroup: 1,
 	copyType: CopyFormat.HexOctets,
 	showDecodedText: true,
 	defaultEndianness: Endianness.Little,
@@ -445,6 +446,7 @@ export class HexEditorProvider implements vscode.CustomEditorProvider<HexDocumen
 			byteColorsRainbow: vscode.l10n.t("Rainbow"),
 			renderControlCharacters: vscode.l10n.t("Render control characters"),
 			decodedTextEncoding: vscode.l10n.t("Decoded text encoding"),
+			bytesPerGroup: vscode.l10n.t("Bytes per group"),
 			close: vscode.l10n.t("Close"),
 			dataInspector: vscode.l10n.t("Data Inspector"),
 			endOfFile: vscode.l10n.t("End of File"),

@@ -38,6 +38,7 @@ import { deserializeEdits, serializeEdits } from "../../shared/serialization";
 import { binarySearch } from "../../shared/util/binarySearch";
 import { Range } from "../../shared/util/range";
 import { defaultDecodedTextEncoding } from "./decodedText";
+import { getApproxBytesWidth, toBytesPerGroup } from "./byteGroups";
 import { getRevealScrollPosition } from "./scrolling";
 import { clamp, getScrollDimensions } from "./util";
 
@@ -212,9 +213,11 @@ export const dataInspectorLocation = atom(get => {
 	}
 
 	// rough approximation, if there's no enough horizontal width then use a hover instead
-	// rowPxHeight * columnWidth is the width of the 'bytes' display. Double it
-	// for the Decoded Text, if any, plus some sensible padding.
-	if (d.rowPxHeight * settings.columnWidth * (settings.showDecodedText ? 2 : 1) + 100 > d.width) {
+	// Decoded text is roughly as wide as ungrouped bytes, rowPxHeight * columnWidth,
+	// so count that for it, if shown, plus some sensible padding.
+	const bytesWidth = getApproxBytesWidth(settings.columnWidth, get(bytesPerGroup), d.rowPxHeight);
+	const textWidth = settings.showDecodedText ? d.rowPxHeight * settings.columnWidth : 0;
+	if (bytesWidth + textWidth + 100 > d.width) {
 		return InspectorLocation.Hover;
 	}
 
@@ -263,6 +266,9 @@ export const editorSettings = atom(
 );
 
 export const columnWidth = atom(get => get(editorSettings).columnWidth);
+
+/** Number of bytes shown together in each group. */
+export const bytesPerGroup = atom(get => toBytesPerGroup(get(editorSettings).bytesPerGroup));
 
 export const copyType = atom(get => get(editorSettings).copyType);
 

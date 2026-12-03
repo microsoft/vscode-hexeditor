@@ -53,6 +53,10 @@ To tell control characters apart, set `hexeditor.renderControlCharacters` to sho
 
 These can also be changed from the settings gear in the top left of the editor.
 
+## Grouping Bytes
+
+To show bytes in groups of 2, 4, 8, or 16, like `0A1B 2C3D`, choose "Bytes per group" in the editor's settings (the gear at its top left) or change the `hexeditor.bytesPerGroup` setting. Groups start at the beginning of each row, so if the bytes per row aren't a multiple of the group size, the last group of each row is shorter.
+
 ## Configuring the Data Inspector
 
 The data inspector decodes the bytes starting at the focused byte. When two or more adjacent bytes are selected, it decodes the selection instead, from its first byte, and only shows the types that fit within it, such as `uint16` for two bytes or `float64` for eight.
