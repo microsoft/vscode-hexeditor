@@ -28,20 +28,6 @@ let lastCopy: { text: string; bytes: Uint8Array } | undefined;
 export const getCopiedBytes = (text: string): Uint8Array | undefined =>
 	lastCopy?.text === text ? lastCopy.bytes : undefined;
 
-/**
- * Gets whether the text is the only text the format makes from the bytes and
- * stands for no other bytes, so matching clipboard text must be those bytes.
- * Bytes that aren't valid UTF-8 copy as replacement characters, which could
- * equally have been copied from other bytes or from another app.
- */
-const standsForBytes = (format: CopyFormat, text: string, bytes: Uint8Array) => {
-	if (format !== CopyFormat.Utf8) {
-		return true;
-	}
-	const encoded = new TextEncoder().encode(text);
-	return encoded.length === bytes.length && encoded.every((b, i) => b === bytes[i]);
-};
-
 /** Copies the bytes to the clipboard in each "Copy As" format. */
 export const copyAsFormats = {} as {
 	[K in CopyFormat]: (buffer: Uint8Array, filename: string) => Promise<void>;
@@ -50,7 +36,7 @@ for (const format of Object.keys(copyAsFormatters) as CopyFormat[]) {
 	copyAsFormats[format] = async (buffer, filename) => {
 		const text = copyAsFormatters[format](buffer, filename);
 		await vscode.env.clipboard.writeText(text);
-		lastCopy = standsForBytes(format, text, buffer) ? { text, bytes: buffer.slice() } : undefined;
+		lastCopy = { text, bytes: buffer.slice() };
 	};
 }
 

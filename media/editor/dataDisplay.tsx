@@ -30,6 +30,7 @@ import {
 import { DataInspectorAside } from "./dataInspector";
 import { useGlobalHandler, useLastAsyncAtomValue, useSize } from "./hooks";
 import { getNavigationDelta } from "./keyboardNavigation";
+import { decodePasteByDefault } from "./pasteEncoding";
 import { getRowSelectionRange } from "./rowSelection";
 import * as select from "./state";
 import { strings } from "./strings";
@@ -454,13 +455,15 @@ export const DataDisplay: React.FC = () => {
 			return;
 		}
 
-		// Bytes copied from a hex editor are pasted as they were, in the current
-		// edit mode. Other text needs the user to choose how to decode it.
+		// Text a hex editor just copied is pasted in the current edit mode without
+		// asking how to decode it, if it decodes by default to the copied bytes.
+		// Otherwise the user chooses how to decode it.
 		select.messageHandler
 			.sendRequest<PasteResultMessage>({
 				type: MessageType.RequestPaste,
 				offset: focused.byte,
 				text: pasteData,
+				data: decodePasteByDefault(pasteData, focused.char, store.get(select.copyType)),
 				mode:
 					store.get(select.editMode) === HexDocumentEditOp.Insert
 						? PasteMode.Insert

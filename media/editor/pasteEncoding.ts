@@ -67,3 +67,10 @@ export const getDefaultPasteEncoding = (
 	}
 	return PasteEncoding.Utf8;
 };
+
+/** Decodes the text in the encoding the paste popup starts with. */
+export const decodePasteByDefault = (
+	text: string,
+	intoDecodedText: boolean,
+	copyType: CopyFormat,
+): Uint8Array => decodePaste[getDefaultPasteEncoding(text, intoDecodedText, copyType)](text);
