@@ -132,6 +132,43 @@ describe("HexEditorProvider clipboard and delete", () => {
 
 			expect([...(await document.readBufferWithEdits(0, 3))]).to.deep.equal([0xde, 0xad, 2]);
 		});
+
+		it("asks how to paste text that other bytes could have been copied as", async () => {
+			const copyAsUtf8 = async (content: number[]) => {
+				await sendMessage(await makeDocument(content), {
+					type: MessageType.DoCopy,
+					selections: [[0, content.length]],
+					format: CopyFormat.Utf8,
+				});
+				return vscode.env.clipboard.readText();
+			};
+
+			// FF isn't valid UTF-8, so it copies as U+FFFD, which a text editor could
+			// also have copied. Pasted, that text is EF BF BD, not FF.
+			const text = await copyAsUtf8([0xff]);
+			expect(text).to.equal("\ufffd");
+			const document = await makeDocument([0, 1]);
+
+			const reply = await sendMessage(document, {
+				type: MessageType.RequestPaste,
+				offset: 0,
+				text,
+				mode: PasteMode.Replace,
+			});
+
+			expect(reply).to.deep.equal({ type: MessageType.PasteResult, pasted: false });
+			expect(document.edits).to.have.lengthOf(0);
+
+			// Valid UTF-8 copies as text that stands for exactly its bytes.
+			const valid = await copyAsUtf8([0x68, 0xc3, 0xa9]);
+			const pasted = await sendMessage(document, {
+				type: MessageType.RequestPaste,
+				offset: 0,
+				text: valid,
+				mode: PasteMode.Insert,
+			});
+			expect(pasted).to.deep.equal({ type: MessageType.PasteResult, pasted: true });
+		});
 	});
 
 	describe("cut", () => {
