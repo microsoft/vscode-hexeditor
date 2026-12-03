@@ -24,6 +24,7 @@ export interface ILocalizedStrings {
 	cancelSearch: string;
 	previousMatch: string;
 	nextMatch: string;
+	historyHint: string;
 	closeWidget: string;
 	replaceSelectedMatch: string;
 	replaceAllMatches: string;

@@ -28,6 +28,7 @@ import { Range } from "../../shared/util/range";
 import { FocusedElement, dataCellCls, useDisplayContext } from "./dataDisplayContext";
 import _style from "./findWidget.css";
 import { usePersistedState } from "./hooks";
+import { IHistoryPosition, addToHistory, navigateHistory } from "./searchHistory";
 import * as select from "./state";
 import { strings } from "./strings";
 import { clsx, hexDecode, isHexString, parseHexDigit, throwOnUndefinedAccessInDev } from "./util";
@@ -122,6 +123,57 @@ const searchResultToEdit =
 		previous: r.previous,
 	});
 
+/** Adds a hint that Up and Down go through the history to the placeholder of an input that has one. */
+const withHistoryHint = (placeholder: string, hasHistory: boolean) =>
+	hasHistory ? strings.historyHint.replace(placeholder1, placeholder) : placeholder;
+
+/** Gets which way a key goes through the history of an input: Up or Down without modifiers. */
+const getHistoryDirection = (e: React.KeyboardEvent): -1 | 1 | undefined =>
+	e.altKey || e.ctrlKey || e.metaKey || e.shiftKey
+		? undefined
+		: e.key === "ArrowUp"
+			? -1
+			: e.key === "ArrowDown"
+				? 1
+				: undefined;
+
+/**
+ * History of the values of an input, persisted with the webview state. Up and
+ * Down go through it, like in VS Code's find widget.
+ */
+const useInputHistory = (key: string, value: string, setValue: (value: string) => void) => {
+	const [history, setHistory] = usePersistedState<readonly string[]>(key, []);
+	const position = useRef<IHistoryPosition | undefined>(undefined);
+
+	return {
+		hasEntries: history.length > 0,
+		/** Adds the value as the newest entry. */
+		remember: (entry: string) => {
+			position.current = undefined;
+			setHistory(h => addToHistory(h, entry));
+		},
+		/** Stops going through the history, e.g. when the user edits the value. */
+		reset: () => {
+			position.current = undefined;
+		},
+		/** Handles Up and Down. Returns whether the event was handled. */
+		onKeyDown: (e: React.KeyboardEvent) => {
+			const direction = getHistoryDirection(e);
+			if (direction === undefined) {
+				return false;
+			}
+
+			e.preventDefault();
+			const next = navigateHistory(history, position.current, value, direction);
+			if (next) {
+				position.current = next.position;
+				setValue(next.value);
+			}
+			return true;
+		},
+	};
+};
+
 export const FindWidget: React.FC = () => {
 	const [visible, setVisible] = usePersistedState("find.visible", false);
 	const [replaceVisible, setReplaceVisible] = usePersistedState("find.replacevisible", false);
@@ -158,19 +210,31 @@ export const FindWidget: React.FC = () => {
 	const queryOrError = getSearchQueryOrError(query, isBinaryMode, isRegexp);
 	const replaceOrError = getReplaceOrError(replace, isBinaryMode);
 
-	const onQueryChange = useCallback(
-		(evt: React.ChangeEvent<HTMLInputElement>) => {
-			setQuery(evt.target.value);
-			setUncapped(false);
-			setSelectedResult(undefined);
-		},
-		[isBinaryMode],
-	);
+	const changeQuery = (value: string) => {
+		setQuery(value);
+		setUncapped(false);
+		setSelectedResult(undefined);
+	};
 
-	const onReplaceChange = useCallback(
-		(evt: React.ChangeEvent<HTMLInputElement>) => setReplace(evt.target.value),
-		[isBinaryMode],
-	);
+	const queryHistory = useInputHistory("find.history", query, changeQuery);
+	const replaceHistory = useInputHistory("find.replaceHistory", replace, setReplace);
+
+	const onQueryChange = (evt: React.ChangeEvent<HTMLInputElement>) => {
+		queryHistory.reset();
+		changeQuery(evt.target.value);
+	};
+
+	const onReplaceChange = (evt: React.ChangeEvent<HTMLInputElement>) => {
+		replaceHistory.reset();
+		setReplace(evt.target.value);
+	};
+
+	/** Adds the query to the history once it's searched with. */
+	const rememberQuery = () => {
+		if (typeof queryOrError !== "string") {
+			queryHistory.remember(query);
+		}
+	};
 
 	const stopSearch = useCallback(
 		() => select.messageHandler.sendEvent({ type: MessageType.CancelSearch }),
@@ -259,6 +323,10 @@ export const FindWidget: React.FC = () => {
 	};
 
 	const onFindKeyDown = (e: React.KeyboardEvent) => {
+		if (queryHistory.onKeyDown(e)) {
+			return;
+		}
+
 		if (e.key === "Escape") {
 			e.preventDefault();
 			closeWidget();
@@ -270,6 +338,7 @@ export const FindWidget: React.FC = () => {
 				// no-op, enter in text area
 			} else if (e.altKey && results.results.length) {
 				e.preventDefault();
+				rememberQuery();
 				ctx.setSelectionRanges(results.results.map(r => new Range(r.from, r.to)));
 			} else {
 				e.preventDefault();
@@ -279,6 +348,10 @@ export const FindWidget: React.FC = () => {
 	};
 
 	const onReplaceKeyDown = (e: React.KeyboardEvent) => {
+		if (replaceHistory.onKeyDown(e)) {
+			return;
+		}
+
 		if (e.key === "Escape") {
 			e.preventDefault();
 			closeWidget();
@@ -288,6 +361,7 @@ export const FindWidget: React.FC = () => {
 	};
 
 	const navigateResults = (increment: number) => {
+		rememberQuery();
 		if (results.results.length === 0) {
 			return;
 		}
@@ -339,6 +413,8 @@ export const FindWidget: React.FC = () => {
 		ctx.edit(edit);
 		// The remaining results are shifted to match the edit below.
 		resultsEdits.current = store.get(select.edits);
+		rememberQuery();
+		replaceHistory.remember(replace);
 
 		// Remove the result we replaced, and shift their ranges if necessary
 		let nextResults = results.results.filter(r => r !== selected);
@@ -366,6 +442,8 @@ export const FindWidget: React.FC = () => {
 				results.results.map(searchResultToEdit(replaceOrError)).sort((a, b) => b.offset - a.offset),
 			);
 			resultsEdits.current = store.get(select.edits);
+			rememberQuery();
+			replaceHistory.remember(replace);
 			safeReplacedEditsLen.current = edits.length + results.results.length;
 			setResults({ progress: 1, results: [] });
 			setSelectedResult(undefined);
@@ -395,7 +473,10 @@ export const FindWidget: React.FC = () => {
 						buttons={3}
 						ref={textFieldRef}
 						outerClassName={style.textField}
-						placeholder={isBinaryMode ? strings.findBytes : strings.findText}
+						placeholder={withHistoryHint(
+							isBinaryMode ? strings.findBytes : strings.findText,
+							queryHistory.hasEntries,
+						)}
 						value={query}
 						onChange={onQueryChange}
 						onKeyDown={onFindKeyDown}
@@ -459,7 +540,7 @@ export const FindWidget: React.FC = () => {
 							value={replace}
 							onChange={onReplaceChange}
 							onKeyDown={onReplaceKeyDown}
-							placeholder={strings.replace}
+							placeholder={withHistoryHint(strings.replace, replaceHistory.hasEntries)}
 							error={typeof replaceOrError === "string" ? replaceOrError : undefined}
 						/>
 						<VsIconButton
