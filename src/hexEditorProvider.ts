@@ -583,16 +583,16 @@ export class HexEditorProvider implements vscode.CustomEditorProvider<HexDocumen
 				}
 
 				// The selection is in offsets of the edited document, so copy what the editor shows.
+				const selections = message.selections.sort((a, b) => a[0] - b[0]);
 				const parts = await Promise.all(
-					message.selections
-						.sort((a, b) => a[0] - b[0])
-						.map(s => document.readBufferWithEdits(s[0], s[1] - s[0])),
+					selections.map(s => document.readBufferWithEdits(s[0], s[1] - s[0])),
 				);
 				const flatParts = flattenBuffers(parts);
+				const ranges = parts.map((p, i) => ({ offset: selections[i][0], length: p.length }));
 
 				const filenameWoutExt = getBaseName(document.uri.path);
 
-				await copyAsFormats[message.format](flatParts, filenameWoutExt);
+				await copyAsFormats[message.format](flatParts, filenameWoutExt, ranges);
 
 				return;
 			}
@@ -610,12 +610,12 @@ export class HexEditorProvider implements vscode.CustomEditorProvider<HexDocumen
 				if (message.copyFormat !== undefined) {
 					const inOrder = bytes
 						.map((data, i) => ({ data, start: deletes[i].start }))
-						.sort((a, b) => a.start - b.start)
-						.map(d => d.data);
+						.sort((a, b) => a.start - b.start);
 					try {
 						await copyAsFormats[message.copyFormat](
-							flattenBuffers(inOrder),
+							flattenBuffers(inOrder.map(d => d.data)),
 							getBaseName(document.uri.path),
+							inOrder.map(d => ({ offset: d.start, length: d.data.length })),
 						);
 					} catch (e) {
 						// Keep the bytes if they couldn't be copied, so a failed cut doesn't lose them.

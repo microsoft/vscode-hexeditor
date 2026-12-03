@@ -86,6 +86,31 @@ describe("HexEditorProvider clipboard and delete", () => {
 
 			expect(await vscode.env.clipboard.readText()).to.equal("aa00ff0203");
 		});
+
+		it("copies a hex dump with the offsets of each selected range", async () => {
+			const document = await makeDocument(Array.from({ length: 0x20 }, (_, i) => i + 0x30));
+
+			await sendMessage(document, {
+				type: MessageType.DoCopy,
+				selections: [
+					[0x12, 0x14],
+					[1, 3],
+				],
+				format: CopyFormat.HexDump,
+			});
+
+			const eol = process.platform === "win32" ? "\r\n" : "\n";
+			expect(await vscode.env.clipboard.readText()).to.equal(
+				[
+					"00000001  31 32                                             |12|",
+					"00000003",
+					"",
+					"00000012  42 43                                             |BC|",
+					"00000014",
+					"",
+				].join(eol),
+			);
+		});
 	});
 
 	describe("paste", () => {

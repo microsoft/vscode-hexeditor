@@ -83,7 +83,20 @@
               "Go",
               "Java",
               "JSON",
-              "Base64"
+              "Base64",
+              "Hex Dump"
+            ],
+            "enumDescriptions": [
+              "%hexeditor.copyType.hexOctets%",
+              "%hexeditor.copyType.hex%",
+              "%hexeditor.copyType.literal%",
+              "%hexeditor.copyType.utf8%",
+              "%hexeditor.copyType.c%",
+              "%hexeditor.copyType.go%",
+              "%hexeditor.copyType.java%",
+              "%hexeditor.copyType.json%",
+              "%hexeditor.copyType.base64%",
+              "%hexeditor.copyType.hexDump%"
             ],
             "default": "Hex Octets",
             "description": "%hexeditor.copyType%"

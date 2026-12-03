@@ -199,6 +199,7 @@ export const enum CopyFormat {
 	Java = "Java",
 	JSON = "JSON",
 	Base64 = "Base64",
+	HexDump = "Hex Dump",
 }
 
 export interface TriggerCopyAsMessage {
