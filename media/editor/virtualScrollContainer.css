@@ -10,6 +10,8 @@
 
 .scrollbar {
 	display: flex;
+	/* Drag the handle rather than pan the page. */
+	touch-action: none;
 }
 
 .scrollbar:hover .handle {
@@ -29,4 +31,6 @@
 
 .container {
 	position: relative;
+	/* Touch drags pan the content in script, see useTouchPanning. */
+	touch-action: none;
 }

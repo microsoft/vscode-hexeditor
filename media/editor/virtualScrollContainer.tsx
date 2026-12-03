@@ -1,9 +1,11 @@
-import React, { useRef, useState } from "react";
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useSize } from "./hooks";
 import {
+	getReleaseVelocity,
 	getScrollbarHandle,
 	getScrollPositionForHandle,
 	getWheelScrollDelta,
+	IPointerSample,
 	IScrollbarState,
 } from "./scrolling";
 import { clamp, clsx, getScrollDimensions, throwOnUndefinedAccessInDev } from "./util";
@@ -28,7 +30,7 @@ export const VirtualScrollContainer: React.FC<
 		scrollTop: number;
 		minHandleHeight?: number;
 		onScroll(top: number): void;
-		/** Called with how far horizontal wheel input scrolls, in px. */
+		/** Called with how far horizontal wheel or touch input scrolls, in px. */
 		onHorizontalScroll?(delta: number): void;
 	}>
 > = ({
@@ -48,22 +50,34 @@ export const VirtualScrollContainer: React.FC<
 	const clampScroll = (newScrollTop: number) =>
 		clamp(scrollStart, newScrollTop, scrollEnd - size.height);
 
+	const scrollBy = (x: number, y: number) => {
+		if (y) {
+			onScroll(clampScroll(scrollTop + y));
+		}
+		if (x) {
+			onHorizontalScroll?.(x);
+		}
+	};
+
+	const touch = useTouchPanning(scrollBy);
+
 	const onWheel = (evt: React.WheelEvent) => {
 		if (evt.defaultPrevented) {
 			return;
 		}
 
+		touch.stopFling();
 		const delta = getWheelScrollDelta(evt);
-		if (delta.y) {
-			onScroll(clampScroll(scrollTop + delta.y));
-		}
-		if (delta.x) {
-			onHorizontalScroll?.(delta.x);
-		}
+		scrollBy(delta.x, delta.y);
 	};
 
 	return (
-		<div ref={containerRef} className={clsx(style.container, className)} onWheel={onWheel}>
+		<div
+			ref={containerRef}
+			className={clsx(style.container, className)}
+			onWheel={onWheel}
+			{...touch.handlers}
+		>
 			{children}
 			<ScrollBar
 				axis="y"
@@ -76,6 +90,153 @@ export const VirtualScrollContainer: React.FC<
 			/>
 		</div>
 	);
+};
+
+/** Distance a touch moves before it pans rather than taps, in px. */
+const touchSlop = 8;
+
+/** Fraction of a fling's velocity that's kept after each ms. */
+const flingFriction = 0.997;
+
+/** Velocity at which a fling stops, in px/ms. */
+const minFlingVelocity = 0.05;
+
+/** Number of recent touch moves kept to measure the velocity on release. */
+const maxTouchSamples = 20;
+
+/**
+ * Pans the content with one-finger touch drags, since the browser has nothing
+ * to scroll natively, and flings it when the finger is let go while moving.
+ * Taps are left alone so they still focus and select bytes, and mouse and pen
+ * drags still select bytes.
+ */
+const useTouchPanning = (scrollBy: (x: number, y: number) => void) => {
+	// Flings outlive the render they start in, so they use the latest scrollBy.
+	const latestScrollBy = useRef(scrollBy);
+	useLayoutEffect(() => {
+		latestScrollBy.current = scrollBy;
+	});
+
+	const pan = useRef<{ pointerId: number; isPanning: boolean; samples: IPointerSample[] }>(
+		undefined,
+	);
+	const didPan = useRef(false);
+	const flingFrame = useRef<number>(undefined);
+
+	const stopFling = useCallback(() => {
+		if (flingFrame.current !== undefined) {
+			cancelAnimationFrame(flingFrame.current);
+			flingFrame.current = undefined;
+		}
+	}, []);
+
+	useEffect(() => stopFling, []);
+
+	const fling = ({ x, y }: { x: number; y: number }) => {
+		// Time is measured from the first frame, since a frame's time can be before
+		// the release that requested it.
+		let lastTime: number | undefined;
+		const scheduleStep = () => {
+			flingFrame.current =
+				Math.hypot(x, y) > minFlingVelocity ? requestAnimationFrame(step) : undefined;
+		};
+		const step = (time: number) => {
+			if (lastTime !== undefined) {
+				const elapsed = time - lastTime;
+				latestScrollBy.current(-x * elapsed, -y * elapsed);
+				x *= flingFriction ** elapsed;
+				y *= flingFriction ** elapsed;
+			}
+			lastTime = time;
+			scheduleStep();
+		};
+		scheduleStep();
+	};
+
+	// Captured, so that grabbing a scrollbar stops a fling too.
+	const onPointerDownCapture = (evt: React.PointerEvent) => {
+		stopFling();
+		if (evt.isPrimary) {
+			didPan.current = false;
+		}
+	};
+
+	const onPointerDown = (evt: React.PointerEvent) => {
+		// Ignore events from portals, like the paste popup, which bubble through React.
+		if (
+			evt.pointerType !== "touch" ||
+			!evt.isPrimary ||
+			!evt.currentTarget.contains(evt.target as Node)
+		) {
+			return;
+		}
+
+		pan.current = {
+			pointerId: evt.pointerId,
+			isPanning: false,
+			samples: [{ time: evt.timeStamp, x: evt.clientX, y: evt.clientY }],
+		};
+	};
+
+	const onPointerMove = (evt: React.PointerEvent) => {
+		const p = pan.current;
+		if (p?.pointerId !== evt.pointerId) {
+			return;
+		}
+
+		const last = p.samples[p.samples.length - 1];
+		if (!p.isPanning) {
+			if (Math.hypot(evt.clientX - last.x, evt.clientY - last.y) < touchSlop) {
+				return;
+			}
+
+			p.isPanning = didPan.current = true;
+			// Keep getting moves after the touched byte scrolls away and unmounts.
+			evt.currentTarget.setPointerCapture(evt.pointerId);
+		}
+
+		latestScrollBy.current(last.x - evt.clientX, last.y - evt.clientY);
+		p.samples.push({ time: evt.timeStamp, x: evt.clientX, y: evt.clientY });
+		if (p.samples.length > maxTouchSamples) {
+			p.samples.shift();
+		}
+	};
+
+	const onPointerUp = (evt: React.PointerEvent) => {
+		const p = pan.current;
+		if (p?.pointerId === evt.pointerId) {
+			pan.current = undefined;
+			if (p.isPanning) {
+				fling(getReleaseVelocity(p.samples, evt.timeStamp));
+			}
+		}
+	};
+
+	const onPointerCancel = (evt: React.PointerEvent) => {
+		if (pan.current?.pointerId === evt.pointerId) {
+			pan.current = undefined;
+		}
+	};
+
+	// Don't let a touch that panned also tap, focusing the byte under it. Some
+	// browsers already don't once a touch moves, and don't let this be canceled.
+	const onTouchEnd = (evt: React.TouchEvent) => {
+		if (didPan.current && evt.cancelable) {
+			evt.preventDefault();
+		}
+	};
+
+	return {
+		stopFling,
+		handlers: {
+			onPointerDownCapture,
+			onPointerDown,
+			onPointerMove,
+			onPointerUp,
+			onPointerCancel,
+			onTouchEnd,
+		},
+	};
 };
 
 /**

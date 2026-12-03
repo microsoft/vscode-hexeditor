@@ -4,6 +4,7 @@
 
 import { expect } from "chai";
 import {
+	getReleaseVelocity,
 	getRevealScrollPosition,
 	getScrollbarHandle,
 	getScrollPositionForHandle,
@@ -110,6 +111,32 @@ describe("scrolling", () => {
 			expect(reveal(1000, 1290, 1310, 80)).to.equal(1010);
 			expect(reveal(1000, 250, 270, 80)).to.equal(0);
 			expect(reveal(0, 400, 700, 80)).to.equal(320);
+		});
+	});
+
+	describe("getReleaseVelocity", () => {
+		const moves = (count: number, interval: number, dx: number, dy: number) =>
+			Array.from({ length: count }, (_, i) => ({ time: i * interval, x: i * dx, y: i * dy }));
+
+		it("measures the recent movement", () => {
+			expect(getReleaseVelocity(moves(5, 10, 0, -20), 45)).to.deep.equal({ x: 0, y: -2 });
+		});
+
+		it("ignores moves from before the last 100ms", () => {
+			const samples = [
+				{ time: 0, x: 0, y: 0 },
+				...moves(11, 10, 5, 0).map(s => ({ ...s, time: s.time + 500 })),
+			];
+			expect(getReleaseVelocity(samples, 600)).to.deep.equal({ x: 0.5, y: 0 });
+		});
+
+		it("doesn't fling when the pointer rested before it was let go", () => {
+			expect(getReleaseVelocity(moves(5, 10, 0, -20), 200)).to.deep.equal({ x: 0, y: 0 });
+		});
+
+		it("doesn't fling without movement", () => {
+			expect(getReleaseVelocity([{ time: 0, x: 3, y: 4 }], 10)).to.deep.equal({ x: 0, y: 0 });
+			expect(getReleaseVelocity([], 10)).to.deep.equal({ x: 0, y: 0 });
 		});
 	});
 });
